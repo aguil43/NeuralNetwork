@@ -10,14 +10,14 @@ Este módulo es un asistente de consola para FIRST Robotics Competition. Cada me
 
 | Archivo | Líneas | Rol | Se ejecuta |
 |---|---|---|---|
-| `fuentes.py` | 102 | Descarga la documentación (WPILib, REV, Game Manual 0, PhotonVision) y la lee página por página. | Sí, solo por `indexar.py` |
-| `indexar.py` | 278 | Convierte las páginas en fragmentos, añade traducciones oficiales y crea los vectores. | Sí: `python asistente_frc/indexar.py` |
-| `buscador.py` | 268 | Búsqueda por significado, BM25 y fusión RRF. Ejemplos de código por página. | No (lo usan los demás) |
-| `explicador.py` | 167 | Explicación con Gemma, comprobación de respaldo y tablas originales. | No |
-| `ejemplos.py` | 266 | Descarga 16 proyectos de GitHub y busca archivos de código. | Sí: `python asistente_frc/ejemplos.py` (opcional) |
-| `asistente.py` | 271 | Bucle de consola y decisión del destino. | Sí: `python asistente_frc/asistente.py` |
+| `fuentes.py` | 145 | Descarga la documentación (WPILib, REV, Game Manual 0, PhotonVision, CTRE, PathPlanner, Limelight) y la lee página por página. | Sí, solo por `indexar.py` |
+| `indexar.py` | 303 | Convierte las páginas en fragmentos, añade traducciones oficiales y crea los vectores. | Sí: `python asistente_frc/indexar.py` |
+| `buscador.py` | 334 | Búsqueda por significado, BM25 y fusión RRF. Ejemplos de código por página. | No (lo usan los demás) |
+| `explicador.py` | 213 | Explicación con Gemma, comprobación de respaldo y tablas originales. | No |
+| `ejemplos.py` | 282 | Descarga 18 proyectos de GitHub y busca archivos de código. | Sí: `python asistente_frc/ejemplos.py` (opcional) |
+| `asistente.py` | 331 | Bucle de consola y decisión del destino. | Sí: `python asistente_frc/asistente.py` |
 | `descargar_modelo.py` | 36 | Descarga el GGUF de Gemma (2,6 GB) y comprueba su SHA-256. | Sí (opcional) |
-| `evaluar_buscador.py` | 99 | Preguntas de prueba con la página correcta esperada. | Sí |
+| `evaluar_buscador.py` | 119 | Preguntas de prueba con la página correcta esperada. | Sí |
 | `evaluar_explicaciones.py` | 32 | Imprime explicaciones de 12 preguntas para revisarlas a mano. | Sí |
 | `salida/` | - | Índices y vectores generados (ver la sección de datos). | - |
 
@@ -79,7 +79,7 @@ Después de `decidir`, si el destino es `charla` pero el texto contiene la palab
 
 ## fuentes.py
 
-Descarga solo de sitios que permiten su uso. El docstring indica la licencia y el `robots.txt` revisados en diciembre de 2026. Quedan fuera Chief Delphi (`ai-train=no`) y FRCDesign.org (sin licencia indicada).
+Descarga solo de sitios que permiten su uso. El docstring indica la licencia y el `robots.txt` revisados en diciembre de 2026. Quedan fuera Chief Delphi (`ai-train=no`) FRCDesign.org y la documentación web de Limelight (sin licencia indicada).
 
 ### Constantes
 
@@ -91,7 +91,7 @@ Descarga solo de sitios que permiten su uso. El docstring indica la licencia y e
 | `WPILIB_ZIP` | `https://docs.wpilib.org/_/downloads/en/stable/htmlzip/` | Copia completa en ZIP (unos 100 MB). |
 | `REV` | `https://docs.revrobotics.com/` | Documentación de REV, en Markdown. |
 | `REV_SECCIONES` | tupla de prefijos (`ion-build/`, `ion-control/`, `brushless/`, `revlib/`, `frc-kickoff-concepts/`, `rev-crossover-products/`, `docs/ion/`) | Secciones de REV que se descargan. |
-| `SPHINX` | dict: nombre -> (dirección, regex de páginas que se omiten) | "Game Manual 0" (`https://gm0.org/en/latest/`) y "PhotonVision" (`https://docs.photonvision.org/en/latest/`). |
+| `SPHINX` | dict: nombre -> (dirección, regex de páginas que se omiten) | "Game Manual 0" (`https://gm0.org/en/latest/`) "PhotonVision" (`https://docs.photonvision.org/en/latest/`) y "CTR Electronics (CC BY-NC-ND)" (`https://v6.docs.ctr-electronics.com/en/stable/`). |
 
 ### Funciones
 
@@ -99,7 +99,7 @@ Descarga solo de sitios que permiten su uso. El docstring indica la licencia y e
 |---|---|---|---|
 | `bajar(url)` | `url` | `bytes` | Pedido con `User-Agent: proyecto-educativo-frc/1.0` y tiempo límite de 60 s. |
 | `bajar_paginas(carpeta, paginas)` | carpeta; dict `{nombre: url}` | `None` | Descarga cada página que no exista. Si hay error de red, imprime un aviso y sigue. Espera `PAUSA` entre pedidos. |
-| `descargar()` | ninguno | `None` | (1) ZIP de WPILib en `wpilib-2026.zip`. (2) REV: lee `sitemap.xml`, sigue los mapas y baja las páginas de `REV_SECCIONES` con extensión `.md`. El nombre de archivo cambia `/` por `__`. (3) Sitios Sphinx: lee la lista `docnames` de `searchindex.js`. Al final crea el archivo `fuentes_completas` como marca. |
+| `descargar()` | ninguno | `None` | (1) ZIP de WPILib en `wpilib-2026.zip`. (2) REV: lee `sitemap.xml`, sigue los mapas y baja las páginas de `REV_SECCIONES` con extensión `.md`. El nombre de archivo cambia `/` por `__`. (3) Sitios Sphinx: lee la lista `docnames` de `searchindex.js`. (4) `bajar_pathplanner`: Markdown del repositorio, en un commit fijo. (5) `bajar_limelight`: `LimelightHelpers.java`, en un commit fijo. Cada fuente terminada deja un archivo `.completa` en su carpeta, así que añadir una no obliga a repetir las demás. |
 | `leer()` | ninguno | generador de `(fuente, dirección, formato, contenido)` | WPILib: entradas `.html` de `docs/` excepto `docs/contributing/`, `docs/legal/` y `docs/beta/`. REV: `.md`. Sphinx: `.html`. El orden es alfabético. |
 
 Bloque principal: llama a `descargar()`.
@@ -130,7 +130,8 @@ Convierte cada página en fragmentos de búsqueda y calcula los vectores. Se eje
 | `bloques(nodo, lenguaje="")` | nodo HTML | generador de `(tipo, contenido, lenguaje)` | Recorre una sección. Tipo `"codigo"` para `<pre>`; `"texto"` para párrafos, listas, tablas y términos. Las pestañas de Sphinx (`sphinx-tabs`, `sd-tab-set`) guardan el nombre de la pestaña como lenguaje. Las subsecciones se procesan aparte. |
 | `fragmentar_html(fuente, url, html)` | fuente; dirección; HTML | generador de fragmentos | Usa `articleBody`, `role=main` o `<article>`. Para cada `<section>`, la ruta es la cadena de títulos. La URL lleva el `#id` de la sección. |
 | `fragmentar_md(fuente, url, md)` | fuente; dirección; Markdown | generador de fragmentos | Lee los encabezados `#` a `#####` para la ruta. Pasa las tablas HTML a formato de barras. Los bloques de código van a `codigo`. |
-| `agrupar(base, partes)` | dict base; partes `(tipo, contenido, lenguaje)` | generador de fragmentos | Junta texto hasta `MAX_PALABRAS`. Un párrafo más largo se corta por frases. Descarta secciones con menos de 8 palabras y sin código. |
+| `fragmentar_java(...)` | código de LimelightHelpers | generador de fragmentos | Un fragmento por método público estático, con su Javadoc o su nombre separado en palabras. Omite las funciones internas. |
+| `agrupar(base, partes)` | dict base; partes `(tipo, contenido, lenguaje)` | generador de fragmentos | Junta texto hasta `MAX_PALABRAS`. Un párrafo más largo se corta por frases. Descarta secciones con menos de 10 palabras y sin código. |
 | `limpiar_md(linea)` | `str` | `str` | Quita imágenes, enlaces (deja el texto), etiquetas HTML y negritas. |
 | `normal(texto)` | `str` | `str` | Solo letras y números en minúscula. Se usa para comparar textos con la traducción. |
 | `marcas_fuera(texto)` | `str` | `str` | Quita las marcas de reStructuredText de la traducción. |
@@ -142,7 +143,7 @@ Cada fragmento es un dict con:
 
 | Clave | Contenido |
 |---|---|
-| `fuente` | `"WPILib"`, `"REV Robotics"`, `"Game Manual 0"` o `"PhotonVision"`. |
+| `fuente` | `"WPILib"`, `"REV Robotics"`, `"Game Manual 0"`, `"PhotonVision"`, `"CTR Electronics (CC BY-NC-ND)"`, `"PathPlanner"` o `"Limelight"`. |
 | `ruta` | Títulos de la sección separados por `" > "`. |
 | `url` | Dirección de la página, con `#id` si es HTML. |
 | `texto` | Párrafos separados por saltos de línea. Las listas empiezan con `- `. |
@@ -209,9 +210,9 @@ Es la parte de búsqueda. Tiene dos ideas: búsqueda por significado con e5 y b�
 | Método | Parámetros | Devuelve | Descripción |
 |---|---|---|---|
 | `__init__()` | ninguno | - | Carga fragmentos, vectores y el codificador. Si falta un índice, termina con `sys.exit`. Marca la "introducción" de cada fragmento (los que no tienen `" > "` en la ruta). |
-| `puntuar(pregunta)` | `str` | `(puntos, vector, parecido, por_palabras)` | `parecido` = coseno con cada fragmento. `puntos` = `1/(20 + puesto semántico)` + `0.5/(20 + puesto BM25)` si BM25 > 0. BM25 se calcula sobre `ampliar(pregunta)`. |
+| `puntuar(pregunta)` | `str` | `(puntos, vector, parecido, por_palabras)` | `parecido` = coseno con cada fragmento. `puntos` = `1/(20 + puesto semántico)` + `0.5/(20 + puesto BM25)` si BM25 > 0. BM25 se calcula sobre `ampliar(pregunta)`. Se suma `PESO_TITULO/(20 + puesto)` de un BM25 solo con los títulos (`ruta`). Si la pregunta nombra un producto (`PRODUCTOS`), el parecido se promedia con el de la pregunta sin ese nombre, y los fragmentos de otro producto o marca (`es_de_otro`) se multiplican por 0.3. |
 | `buscar(pregunta, cantidad=3)` | `str`; cantidad | `(elegidos, max_parecido, max_charla)` | Ordena por `puntos` y no repite una sección (`url + ruta`). Cada resultado es el fragmento con un campo extra `parecido` (similitud coseno). Para definiciones ("qué es", "para qué sirve") multiplica la introducción por 1.3. Si `cantidad > 3`, el último puesto se reemplaza por el fragmento de mayor BM25 de otra sección de las mismas páginas, si existe. |
-| `buscar_codigo(pregunta, lenguaje, cantidad=4)` | `str`; clave de `LENGUAJES`; máximo de ejemplos | `list[dict]` o `[]` | Toma las páginas de los 12 fragmentos más relevantes para el tema y elige la que tenga más puntaje en su mejor sección y en sus 3 mejores ejemplos. De esa página toma hasta `cantidad` fragmentos con código en el lenguaje, en su orden. Añade al final el fragmento más relevante para "qué es <tema>" si su sección no está ya. Devuelve `[]` si ninguna página tiene código en ese lenguaje. |
+| `buscar_codigo(pregunta, lenguaje, cantidad=4)` | `str`; clave de `LENGUAJES`; máximo de ejemplos | `list[dict]` o `[]` | Toma las páginas de los 12 fragmentos más relevantes para el tema y elige la que tenga más puntaje en su mejor sección y en la media de sus 3 mejores ejemplos. De esa página toma hasta `cantidad` fragmentos con código en el lenguaje, en su orden. Añade al final el fragmento más relevante para "qué es <tema>" si su sección no está ya. Devuelve `[]` si ninguna página tiene código en ese lenguaje. |
 
 ---
 
@@ -261,7 +262,7 @@ Busca código en proyectos de GitHub, de forma local. Es opcional.
 
 ### Proyectos
 
-`PROYECTOS` es una lista de tuplas `(tipo, autor, repositorio, commit, licencia, carpetas)`. Cada proyecto está fijado a un commit. Hay 16 proyectos:
+`PROYECTOS` es una lista de tuplas `(tipo, autor, repositorio, commit, licencia, carpetas)`. Cada proyecto está fijado a un commit. Hay 18 proyectos:
 
 | Tipo | Autor | Repositorio | Licencia | Carpetas descargadas |
 |---|---|---|---|---|
@@ -269,6 +270,7 @@ Busca código en proyectos de GitHub, de forma local. Es opcional.
 | oficial | RobotPy | `robotpy/examples` | BSD-3-Clause | todo |
 | fabricante | REV Robotics | `REVrobotics/REVLib-Examples` | BSD-3-Clause | `Java`, `C++` |
 | fabricante | REV Robotics | `REVrobotics/MAXSwerve-Java-Template` | BSD-3-Clause | `src` |
+| fabricante | Limelight | `LimelightVision/limelightlib-wpijava` y `limelightlib-wpicpp` | MIT | todo |
 | fabricante | PhotonVision | `PhotonVision/photonvision` | MIT | tres carpetas `photonlib-*-examples` |
 | equipo | Equipo 6328 | `Mechanical-Advantage/RobotCode2026Public` | MIT | `src` |
 | equipo | Equipo 5000 | `hammerheads5000/2026Rebuilt` | MIT | `src` |
@@ -415,8 +417,9 @@ Imprime los fallos con las direcciones que encontró.
 
 | Conjunto | Primera | Tres primeras | Por área |
 |---|---|---|---|
-| Ajuste (30) | 20/30 | 28/30 | programación 14/14, electrónica 10/11, mecánica 4/5 |
-| Nuevas (16) | 10/16 | 14/16 | programación 5/6, electrónica 5/5, mecánica 4/5 |
+| Ajuste (30) | 26/30 | 29/30 | programación 14/14, electrónica 10/11, mecánica 5/5 |
+| Segundo grupo (16) | 13/16 | 16/16 | programación 6/6, electrónica 5/5, mecánica 5/5 |
+| Productos (16) | 11/16 | 15/16 | CTRE 8/9, PathPlanner 4/4, Limelight 3/3 |
 | Fuera de tema (10) | - | - | 10/10 reconocidas |
 | Charla (10) | - | - | 10/10 reconocidas |
 
@@ -514,7 +517,7 @@ Módulos del proyecto:
 ## Limitaciones y detalles
 
 - La decisión de destino depende de tres umbrales fijos. Son sensibles al modelo de embeddings y al contenido del índice. Cambiar uno de ellos obliga a revisar `evaluar_buscador.py`.
-- Las preguntas de `PREGUNTAS` se usaron para ajustar el buscador, así que 20/30 no es una medida de preguntas nuevas. En `NUEVAS`, 10 de 16 aciertan en primer lugar y 14 de 16 entre las tres primeras.
+- Las preguntas de `PREGUNTAS` se usaron para ajustar el buscador, y después también las de `NUEVAS` y `PRODUCTOS`. Ninguna cifra actual es una medida con preguntas nuevas. La única independiente fue 12 de 16 entre las tres primeras, con una versión anterior.
 - `explicador.py` comprueba números, colores y nombres de código. No comprueba frases sin datos concretos ni ideas mal atribuidas. Sus propias notas dicen que puede leer mal una tabla sin que se detecte. Por eso `filas_originales` copia las filas.
 - `ejemplos.py` ejecuta `git` con `PATH=/usr/bin:/bin`. Si `git` está instalado en otra ruta, la descarga falla.
 - `ejemplos.py` usa un entorno mínimo (sin proxy, sin variables de usuario). En una red con proxy, puede fallar.
@@ -567,4 +570,14 @@ Limitaciones: no tiene autenticación, así que cualquiera en la red puede usarl
 3. Si parece charla y no empieza como una continuación (`CONTINUA`) ni pide código, no cambia.
 4. En los demás casos, `Explicador.completar(anterior, pregunta)` pide a Gemma la pregunta completa (`INSTRUCCIONES_SEGUIDA`, `temperature=0`). Una pregunta que ya se entiende sola debe volver igual.
 
-`evaluar_seguidas.py` comprueba 24 casos.
+Si el texto ya nombra un producto o pide código de un tema concreto, no se completa (salvo que aluda a lo anterior: "¿cómo lo conecto?").
+
+`evaluar_seguidas.py` comprueba 27 casos.
+
+## Reglamento
+
+Si la pregunta cumple `REGLAMENTO` (peso o medidas máximas del robot, reglas del juego), `responder` remite al manual oficial sin generar una explicación. Otras fuentes dan valores típicos que se podrían confundir con el límite. Cuando se añada el manual del juego hay que quitar esta regla.
+
+## evaluar_codigo.py
+
+Comprueba, con 16 peticiones en Java, que `buscar_codigo` elige la página correcta: 15 de 16. La que falla (odometría) muestra un tutorial de chasis.

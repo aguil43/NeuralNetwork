@@ -89,7 +89,7 @@ GLOSARIO = {
     "flecha": "shaft", "eje": "shaft axis", "fusible": "fuse", "ganancia": "gain tuning",
     "garra": "claw gripper", "giroscopio": "gyro gyroscope", "imagen": "image imaging",
     "impresion": "printing", "instal": "install installation", "interruptor": "switch",
-    "limite": "limit", "llanta": "wheel tire", "luz": "light led", "luces": "lights led",
+    "limite": "limit limits", "llanta": "wheel tire", "luz": "light led", "luces": "lights led",
     "mando": "joystick controller gamepad", "manguera": "tubing", "material": "material",
     "motor": "motor", "neumatic": "pneumatic pneumatics", "odometria": "odometry",
     "palanca": "joystick lever", "pantalla": "dashboard display", "parpade": "blinking blink",
@@ -106,9 +106,16 @@ GLOSARIO = {
     "naranja": "orange", "rojo": "red", "roja": "red", "verde": "green", "amarill": "yellow",
     "azul": "blue", "morad": "magenta", "magenta": "magenta", "blanc": "white", "cian": "cyan",
     "torque": "torque", "potencia": "power", "peso": "weight", "potente": "power",
-    "solenoid": "solenoid", "lanzador": "shooter launcher flywheel", "dispar": "shooter launcher",
+    "actualiz": "update updating", "calibr": "calibrate calibration", "kraken": "talonfx", "ruta": "path", "solenoid": "solenoid", "lanzador": "shooter launcher flywheel", "dispar": "shooter launcher",
     "tirador": "shooter launcher", "recolector": "intake", "escalador": "climber climb",
     "velocidad": "velocity speed", "vision": "vision", "voltaje": "voltage", "codigo": "code",
+}
+
+
+# Expresiones que no se traducen palabra por palabra
+EXPRESIONES = {
+    r"limites? de (la )?corriente": "stator supply current limits",
+    r"(interruptor(es)? de limite|fin(ales)? de carrera)": "limit switch",
 }
 
 
@@ -117,6 +124,9 @@ def ampliar(consulta):
     plano = "".join(c for c in unicodedata.normalize("NFD", consulta.lower())
                     if not unicodedata.combining(c))
     extra = []
+    for patron, ingles in EXPRESIONES.items():
+        plano, veces = re.subn(patron, " ", plano)
+        extra += [ingles] * bool(veces)
     for palabra in re.findall(r"\w+", plano):
         # Las claves cortas exigen la palabra exacta: "red" no es "reducir".
         extra += [v for k, v in GLOSARIO.items()
@@ -169,12 +179,41 @@ def frases_de_charla():
     return sorted(frases)
 
 
+# Productos que es fácil confundir. Los del mismo grupo comparten documentación.
+PRODUCTOS = {
+    "talonfx": r"talon ?fx\b|kraken|falcon", "talonfxs": r"talon ?fxs|minion", "talonsrx": r"talon ?srx",
+    "talon": r"talon (motor|speed) controller|talon sr\b",
+    "victor": r"victor", "sparkmax": r"spark ?max", "sparkflex": r"spark ?flex", "neo": r"\bneo\b",
+    "cancoder": r"cancoder", "pigeon": r"pigeon", "canivore": r"canivore", "canrange": r"canrange",
+    "candle": r"candle", "candi": r"candi\b", "limelight": r"limelight", "servohub": r"servo hub",
+    "photonvision": r"photon ?vision", "pathplanner": r"path ?planner",
+}
+
+
+def productos(texto):
+    return {p for p, patron in PRODUCTOS.items() if re.search(patron, texto, re.I)}
+
+
+DE_CTRE = {"talonfx", "talonfxs", "talonsrx", "victor", "cancoder", "pigeon", "canivore",
+           "canrange", "candle", "candi"}
+DE_REV = {"sparkmax", "sparkflex", "neo", "servohub"}
+
+
+def es_de_otro(f, pedidos):
+    """El fragmento trata de otro producto, o es de otra marca, y no menciona el pedido."""
+    if not pedidos or pedidos & productos(f["ruta"] + "\n" + f["texto"]):
+        return False
+    otra_marca = (pedidos <= DE_CTRE and f["fuente"].startswith("REV")
+                  or pedidos <= DE_REV and f["fuente"].startswith("CTR"))
+    return otra_marca or bool(productos(f["ruta"]))
+
+
 # Prefijos con los que la documentación nombra cada lenguaje
 LENGUAJES = {"java": ("java",), "python": ("python", "py"), "c++": ("c++", "cpp")}
 PIDE_CODIGO = re.compile(r"\b(c[oó]digos?(?! de (luz|luces|color|colores|error|errores|parpadeo))|ejemplos?|implement\w*|sintaxis|code|"
                          r"c[oó]mo (se )?program\w*|programar?)\b", re.I)
 # Palabras del pedido que no dicen de qué tema se trata
-RELLENO = re.compile(r"\b(expl[ií]ca\w*|mu[eé]stra\w*|ens[eé][ñn]a\w*|da(me|rme)|quiero|"
+RELLENO = re.compile(r"\b(pon(me|er)?|usar|expl[ií]ca\w*|mu[eé]stra\w*|ens[eé][ñn]a\w*|da(me|rme)|quiero|"
                      r"necesito|puedes|por favor|con|un|una|el|la|de|en|del|"
                      r"c[oó]digos?|ejemplos?|java|python|c\+\+)(?!\w)", re.I)
 
@@ -182,6 +221,9 @@ RELLENO = re.compile(r"\b(expl[ií]ca\w*|mu[eé]stra\w*|ens[eé][ñn]a\w*|da(me|
 def codigo_en(f, lenguaje):
     """Ejemplos de un fragmento en el lenguaje pedido."""
     return [c for nombre, c in f["codigo"] if nombre.lower().startswith(LENGUAJES[lenguaje])]
+
+
+PESO_TITULO = 0.45  # elegido con evaluar_buscador.py
 
 
 class Buscador:
@@ -194,16 +236,32 @@ class Buscador:
         self.introduccion = np.array([" > " not in f["ruta"] for f in self.fragmentos])
         self.codificar = Codificador()
         self.bm25 = BM25([texto_indexable(f) for f in self.fragmentos])
+        self.bm25_titulo = BM25([f["ruta"] for f in self.fragmentos])
 
     def puntuar(self, pregunta):
         """Puntos de cada fragmento y sus parecidos por significado y por palabras."""
         vector = self.codificar([pregunta], "query")[0]
         parecido = self.vectores @ vector
+        # El nombre del producto tapa el tema, porque sale en toda su documentación.
+        # Por eso se busca también sin él.
+        pedidos, tema = productos(pregunta), pregunta
+        for p in pedidos:
+            tema = re.sub(PRODUCTOS[p], " ", tema, flags=re.I)
+        por_significado = parecido
+        if pedidos:
+            por_significado = (parecido + self.vectores @ self.codificar([tema], "query")[0]) / 2
         # Cada búsqueda ordena a su manera; se suman las posiciones (RRF).
-        puntos = 1 / (20 + np.argsort(np.argsort(-parecido)))
+        puntos = 1 / (20 + np.argsort(np.argsort(-por_significado)))
         por_palabras = self.bm25(ampliar(pregunta))
         orden = np.argsort(np.argsort(-por_palabras))
         puntos += np.where(por_palabras > 0, 0.5 / (20 + orden), 0)
+        # El título de la sección dice mejor que el texto de qué trata.
+        por_titulo = self.bm25_titulo(ampliar(tema))
+        puntos += np.where(por_titulo > 0, PESO_TITULO / (20 + np.argsort(np.argsort(-por_titulo))), 0)
+        if pedidos:
+            # Las luces de un Talon SRX no sirven para un Talon FX.
+            puntos = puntos * np.array([0.3 if es_de_otro(f, pedidos) else 1
+                                        for f in self.fragmentos])
         return puntos, vector, parecido, por_palabras
 
     def buscar_codigo(self, pregunta, lenguaje, cantidad=4):
@@ -230,8 +288,9 @@ class Buscador:
                 mejores[pagina] = max(mejores.get(pagina, 0), puntos[i])
 
         def valor(pagina):
+            # La media, no la suma: tener muchos ejemplos no hace mejor a una página.
             ejemplos = sorted((puntos[i] for i in paginas[pagina]), reverse=True)[:3]
-            return mejores[pagina] + sum(ejemplos)
+            return mejores[pagina] + sum(ejemplos) / len(ejemplos)
 
         ids = paginas[max(paginas, key=valor)]
         elegidos = sorted(sorted(ids, key=lambda i: -puntos[i])[:cantidad])
@@ -261,8 +320,15 @@ class Buscador:
             paginas = {f["url"].split("#")[0] for f in elegidos[:-1]}
             rutas = {f["ruta"] for f in elegidos[:-1]}
             vecinos = [i for i, f in enumerate(self.fragmentos)
-                       if f["url"].split("#")[0] in paginas and f["ruta"] not in rutas]
+                       if f["url"].split("#")[0] in paginas and f["ruta"] not in rutas
+                       and not es_de_otro(f, productos(pregunta))]
             if vecinos:
-                i = max(vecinos, key=lambda i: por_palabras[i])
+                # Un "¿cómo...?" suele responderlo la sección que trae código.
+                como = re.search(r"\bc[oó]mo\b", pregunta, re.I)
+                con_codigo = [i for i in vecinos if self.fragmentos[i]["codigo"]]
+                if como and con_codigo:
+                    i = max(con_codigo, key=lambda i: puntos[i])
+                else:
+                    i = max(vecinos, key=lambda i: por_palabras[i])
                 elegidos[-1] = {**self.fragmentos[i], "parecido": float(parecido[i])}
         return elegidos, float(parecido.max()), float((self.charla @ vector).max())

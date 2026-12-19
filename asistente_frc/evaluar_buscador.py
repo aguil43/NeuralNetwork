@@ -56,6 +56,25 @@ NUEVAS = [
     ("mecánica", "¿cómo evito que se deslice la flecha?", ["shaft", "motion"]),
     ("mecánica", "¿cuánto torque tiene un motor NEO?", ["neo", "motor"]),
 ]
+# Phoenix 6, PathPlanner y Limelight
+PRODUCTOS = [
+    ("CTRE", "¿cómo configuro el límite de corriente en un TalonFX?", ["current-limits"]),
+    ("CTRE", "¿cómo uso Motion Magic?", ["motion-magic"]),
+    ("CTRE", "¿qué es el CANivore?", ["canivore"]),
+    ("CTRE", "¿cómo calibro el Pigeon 2?", ["pigeon"]),
+    ("CTRE", "¿cómo genero el swerve en Tuner X?", ["tuner-swerve"]),
+    ("CTRE", "el Talon FX parpadea en rojo y verde, ¿qué significa?", ["talonfx/", "talon-fx-status"]),
+    ("CTRE", "¿cómo actualizo el firmware de un Kraken?", ["tuner/"]),
+    ("CTRE", "¿cómo uso un CANcoder como sensor remoto del Kraken?", ["remote-sensors"]),
+    ("CTRE", "¿cómo ajusto el PID del Talon FX?", ["pid", "closed-loop"]),
+    ("PathPlanner", "¿cómo configuro AutoBuilder?", ["build-an-auto"]),
+    ("PathPlanner", "¿cómo registro named commands?", ["named-commands"]),
+    ("PathPlanner", "¿cómo creo una ruta en el código con PathPlanner?", ["on-the-fly"]),
+    ("PathPlanner", "¿cómo evito obstáculos con pathfinding?", ["pathfinding"]),
+    ("Limelight", "¿cómo obtengo el tx de la Limelight?", ["limelightlib"]),
+    ("Limelight", "¿cómo cambio el pipeline de la Limelight?", ["limelightlib"]),
+    ("Limelight", "¿cómo apago los leds de la limelight?", ["limelightlib"]),
+]
 # Lo que la documentación no cubre: debe reconocerlo.
 FUERA = ["¿cuál es la receta del mole poblano?", "¿quién ganó el mundial de fútbol?",
          "¿cuál es la capital de Noruega?", "¿cómo curo una gripe?", "¿cómo lavo una camisa blanca?",
@@ -72,7 +91,8 @@ if __name__ == "__main__":
     import asistente
 
     buscador = asistente.cargar_buscador()
-    for titulo, preguntas in (("Preguntas de ajuste", PREGUNTAS), ("Preguntas nuevas", NUEVAS)):
+    for titulo, preguntas in (("Preguntas de ajuste", PREGUNTAS), ("Preguntas nuevas", NUEVAS),
+                               ("Phoenix 6, PathPlanner y Limelight", PRODUCTOS)):
         primero, tres, porarea = 0, 0, {}
         print(f"== {titulo}")
         for area, pregunta, correctas in preguntas:

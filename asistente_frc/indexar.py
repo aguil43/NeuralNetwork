@@ -24,10 +24,12 @@ VERSION = "2026"  # "stable" cambia cada temporada: se comprueba al indexar
 MAX_PALABRAS = 180
 OMITIR = re.compile(
     r"/(404|genindex|search)\.html$"
+    r"|docs/migration/"  # guía de Phoenix 5 a 6: mezcla código obsoleto
     r"|frc-kickoff-concepts/20\d\d/game-breakdown")  # reglas de temporadas pasadas
 # En esta página, los datos del NEO 2.0 aparecen sin decir de qué motor son. La
 # página propia del NEO 2.0 los da bien.
 AMBIGUOS = {("ion-build/motion/neo-brushless-motors", "NEO Brushless Motors > Motor Specifications")}
+PREFIJOS = {"CTR Electronics (CC BY-NC-ND)": "Phoenix 6 > ", "PathPlanner": "PathPlanner > "}
 TRADUCCIONES = "https://codeload.github.com/wpilibsuite/wpilib-docs-translations/tar.gz/refs/heads/main"
 
 
@@ -156,7 +158,7 @@ def agrupar(base, partes):
                 texto, codigo, largo = [], [], 0
             texto.append(trozo)
             largo += n
-    if codigo or largo >= 8:  # descarta secciones vacías
+    if codigo or largo >= 10:  # descarta secciones vacías
         yield {**base, "texto": "\n".join(texto), "codigo": codigo}
 
 
@@ -180,9 +182,10 @@ def fragmentar_html(fuente, url, html):
 
 
 def fragmentar_md(fuente, url, md):
-    """Divide las páginas de REV, que vienen en Markdown."""
+    """Divide las páginas de REV y PathPlanner, que vienen en Markdown."""
     md = re.sub(r"^> For the complete documentation index.*$", "", md, flags=re.M)
     md = re.sub(r"\{%.*?%\}", "", md)
+    md = re.sub(r'^\{style=.*\}$|^> ?', "", md, flags=re.M)  # avisos de PathPlanner
     titulos, partes, codigo, tabla = [], [], None, []
     # Las tablas HTML van en una sola línea: se pasan al formato de barras.
     md = re.sub(r"<table.*?</table>", lambda m: "\n" + "\n".join(
@@ -221,6 +224,26 @@ def fragmentar_md(fuente, url, md):
     yield from cerrar()
 
 
+def fragmentar_java(fuente, url, codigo):
+    """Un fragmento por cada método público, con su descripción (Javadoc) si la tiene."""
+    patron = (r"(?:/\*\*((?:(?!\*/).)*)\*/\s*)?(?:@\w+(?:\([^)]*\))?\s*)*"
+              r"(public static (?!class)[^{;=]+\([^{;=]*\)\s*)\{")
+    for m in re.finditer(patron, codigo, re.S):
+        nota = "" if m[1] else "Method: " + " ".join(re.findall(
+            r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+", re.search(r"(\w+)\s*\(", m[2])[1]))
+        nota = nota or " ".join(re.sub(r"^\s*\*", "", x).strip() for x in m[1].split("\n"))
+        nota = re.sub(r"\{@\w+ ([^}]*)\}|<[^>]+>", r"\1", nota)
+        nota = re.sub(r"\s*@param (\w+)", r"\n- \1:", nota).replace("@return", "\nReturns:")
+        firma = " ".join(m[2].split())
+        nombre = re.search(r"(\w+)\s*\(", firma)[1]
+        if re.search(r"LimelightNT|DoubleArray|^to[A-Z]|^extract", nombre):
+            continue  # funciones internas
+        linea = codigo[: m.start(2)].count("\n") + 1
+        yield {"fuente": fuente, "ruta": f"Limelight > LimelightHelpers > {nombre}",
+               "url": f"{url}#L{linea}", "texto": " ".join(nota.split(" ")).strip(),
+               "codigo": [["Java", firma]]}
+
+
 def limpiar_md(linea):
     linea = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", linea)
     linea = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", linea)
@@ -239,8 +262,10 @@ if __name__ == "__main__":
             continue
         if fuente == "WPILib" and VERSION not in contenido:
             sys.exit(f"La documentación de WPILib descargada no parece ser la {VERSION}.")
-        fragmentar = fragmentar_html if formato == "html" else fragmentar_md
+        fragmentar = {"html": fragmentar_html, "md": fragmentar_md, "java": fragmentar_java}[formato]
         for f in fragmentar(fuente, url, contenido):
+            # "Build an Auto" o "Configuration" no dicen de qué programa se trata.
+            f["ruta"] = PREFIJOS.get(fuente, "") + f["ruta"]
             if any(url.endswith(u) and f["ruta"] == ruta for u, ruta in AMBIGUOS):
                 continue
             if fuente == "WPILib":

@@ -35,6 +35,10 @@ PROYECTOS = [
     ("fabricante", "PhotonVision", "PhotonVision/photonvision",
      "a5be3d062ce5c145f4a759b0207057f218cda6b3", "MIT",
      ["photonlib-java-examples", "photonlib-cpp-examples", "photonlib-python-examples"]),
+    ("fabricante", "Limelight", "LimelightVision/limelightlib-wpijava",
+     "7a3f813935f0db89e99dbaebd4b075a5946cc1cd", "MIT", []),
+    ("fabricante", "Limelight", "LimelightVision/limelightlib-wpicpp",
+     "9397f8883cc1dc5d8876e8f28eebb19077f648de", "MIT", []),
     ("equipo", "Equipo 6328", "Mechanical-Advantage/RobotCode2026Public",
      "5f53c922f3bac7607c73b57f71a4e3fa2c1c95f3", "MIT", ["src"]),
     ("equipo", "Equipo 5000", "hammerheads5000/2026Rebuilt",
@@ -75,9 +79,14 @@ RELLENO_GITHUB = re.compile(r"\b(equipo \d+|github|c[oó]mo|programan?|los|su|su
                             r"fabricantes?|oficial(es)?|robots? reales?|programas?|busca\w*)\b", re.I)
 
 
+def solo_tema(pregunta):
+    sin_signos = re.sub(r"[¿?¡!]", " ", pregunta)
+    return " ".join(RELLENO_GITHUB.sub(" ", RELLENO.sub(" ", sin_signos)).split())
+
+
 def tema_de(pregunta):
     """La pregunta sin las palabras que solo dicen dónde o cómo buscar."""
-    return " ".join(RELLENO_GITHUB.sub(" ", RELLENO.sub(" ", pregunta)).split()) or pregunta
+    return solo_tema(pregunta) or pregunta
 
 
 def enlace_github(pregunta, lenguaje):
@@ -149,7 +158,9 @@ def leer_proyectos():
             lenguaje = EXTENSIONES.get(archivo.suffix)
             ruta = archivo.relative_to(carpeta).as_posix()
             if (not lenguaje or archivo.is_symlink() or not archivo.is_file()
-                    or ruta.startswith(".git/") or OMITIR.search(ruta)):
+                    or ruta.startswith(".git/")
+                    # Los equipos copian LimelightHelpers: basta con el original.
+                    or OMITIR.search(ruta) and autor != "Limelight"):
                 continue
             nota, codigo = quitar_cabecera(
                 archivo.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n"))

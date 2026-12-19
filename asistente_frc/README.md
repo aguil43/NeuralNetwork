@@ -61,7 +61,7 @@ Si la pregunta pide código o un ejemplo ("explícame el PID con código"), se m
 
 ### Código de GitHub
 
-`ejemplos.py` busca en una copia local de proyectos de la temporada 2026: 1472 archivos en Java, Python y C++.
+`ejemplos.py` busca en una copia local de proyectos de la temporada 2026: 1474 archivos en Java, Python y C++.
 
 - Al pedir código, la respuesta termina con una lista de ejemplos de proyectos. `/ver` los muestra.
 - Si la pregunta menciona GitHub, o pide código "de equipos", "de fabricantes" u "oficial", responde directamente con ellos. También vale un equipo concreto: "código de shooter del equipo 1540".
@@ -74,6 +74,8 @@ Si la pregunta pide código o un ejemplo ("explícame el PID con código"), se m
 | REV Robotics | fabricante | [REVrobotics/REVLib-Examples](https://github.com/REVrobotics/REVLib-Examples/tree/6b03aa4537a4d3c6e0362db486860fe4186f9df9) | BSD-3-Clause |
 | REV Robotics | fabricante | [REVrobotics/MAXSwerve-Java-Template](https://github.com/REVrobotics/MAXSwerve-Java-Template/tree/b6145898c3103c22dc060c8133f6672a8afa1844) | BSD-3-Clause |
 | PhotonVision | fabricante | [PhotonVision/photonvision](https://github.com/PhotonVision/photonvision/tree/a5be3d062ce5c145f4a759b0207057f218cda6b3) | MIT |
+| Limelight | fabricante | [LimelightVision/limelightlib-wpijava](https://github.com/LimelightVision/limelightlib-wpijava/tree/7a3f813935f0db89e99dbaebd4b075a5946cc1cd) | MIT |
+| Limelight | fabricante | [LimelightVision/limelightlib-wpicpp](https://github.com/LimelightVision/limelightlib-wpicpp/tree/9397f8883cc1dc5d8876e8f28eebb19077f648de) | MIT |
 | Equipo 6328 | equipo | [Mechanical-Advantage/RobotCode2026Public](https://github.com/Mechanical-Advantage/RobotCode2026Public/tree/5f53c922f3bac7607c73b57f71a4e3fa2c1c95f3) | MIT |
 | Equipo 5000 | equipo | [hammerheads5000/2026Rebuilt](https://github.com/hammerheads5000/2026Rebuilt/tree/279745f273441470f86b78dece9d9c8653db0e2c) | MIT |
 | Equipo 694 | equipo | [StuyPulse/StuyPlus-2026](https://github.com/StuyPulse/StuyPlus-2026/tree/732c6bfab68502941443c553dab9ecc14b7d0779) | MIT |
@@ -86,7 +88,7 @@ Si la pregunta pide código o un ejemplo ("explícame el PID con código"), se m
 | Equipo 6622 | equipo | [stan-robotix-6622/2026-StanRobotix-FRC](https://github.com/stan-robotix-6622/2026-StanRobotix-FRC/tree/b46b954fb0e7eedc53e1478cc3bbba30492b2c27) | MIT |
 | Equipo 6722 | equipo | [LED-Robotics/Rebuilt-6722](https://github.com/LED-Robotics/Rebuilt-6722/tree/64f69bfcee1f4dc920dd7389bcae050b4355ddf5) | MIT |
 
-Solo se incluyen proyectos con una licencia que permite reutilizarlos, y se omiten los archivos con cabecera GPL. Muchos equipos publican su código sin licencia propia: para buscarlos, la respuesta enlaza a la búsqueda de GitHub, que pide iniciar sesión. Por el mismo motivo faltan los ejemplos de CTRE (Phoenix 6).
+Solo se incluyen proyectos con una licencia que permite reutilizarlos, y se omiten los archivos con cabecera GPL. Muchos equipos publican su código sin licencia propia: para buscarlos, la respuesta enlaza a la búsqueda de GitHub, que pide iniciar sesión. Por el mismo motivo faltan los proyectos de ejemplo de CTRE, aunque su documentación sí trae código de Phoenix 6.
 
 **Para añadir un equipo**, comprueba que tenga un archivo `LICENSE` propio (`WPILib-License.md` no basta: cubre el código de WPILib), añade una línea a `PROYECTOS` y ejecuta `ejemplos.py` otra vez.
 
@@ -106,15 +108,21 @@ Se revisaron la licencia y el `robots.txt` de cada sitio en diciembre de 2026.
 
 | Fuente | Fragmentos | Permiso | Cubre sobre todo |
 |---|---|---|---|
-| [WPILib 2026](https://docs.wpilib.org/en/stable/) | 2584 | CC BY 4.0 | Programación y electrónica |
-| [REV Robotics](https://docs.revrobotics.com/) | 1954 | `robots.txt` autoriza búsqueda, uso y entrenamiento de IA | Motores, controladores y estructura |
-| [Game Manual 0](https://gm0.org/) | 632 | CC BY-NC 2.0, **sin uso comercial** | Mecánica y diseño |
-| [PhotonVision](https://docs.photonvision.org/) | 317 | GPL-3.0 | Visión |
+| [WPILib 2026](https://docs.wpilib.org/en/stable/) | 2562 | CC BY 4.0 | Programación y electrónica |
+| [REV Robotics](https://docs.revrobotics.com/) | 1935 | `robots.txt` autoriza búsqueda, uso y entrenamiento de IA | Motores, controladores y estructura |
+| [Game Manual 0](https://gm0.org/) | 627 | CC BY-NC 2.0, **sin uso comercial** | Mecánica y diseño |
+| [PhotonVision](https://docs.photonvision.org/) | 316 | GPL-3.0 | Visión |
+| [CTR Electronics, Phoenix 6](https://v6.docs.ctr-electronics.com/en/stable/) | 419 | CC BY-NC-ND 4.0, **sin uso comercial ni publicar adaptaciones** | Kraken, Talon FX, CANcoder, Pigeon 2, CANivore |
+| [PathPlanner](https://pathplanner.dev/) | 84 | MIT | Trayectorias y autónomos |
+| [LimelightHelpers](https://github.com/LimelightVision/limelightlib-wpijava) | 84 | MIT | Métodos de la biblioteca de Limelight |
 
-Cuando existe traducción oficial de WPILib al español, se muestra esa versión (799 fragmentos). El resto del texto original está en inglés.
+**Importante:** la licencia de CTRE permite usar su documentación y adaptarla en privado, pero no publicar adaptaciones. Las explicaciones en español podrían considerarse una. Por eso este asistente es para uso interno del equipo: no lo abras a internet ni publiques el índice de `salida/`. Esto es una lectura de la licencia, no un consejo legal; ante la duda, pregunta a CTRE.
+
+Cuando existe traducción oficial de WPILib al español, se muestra esa versión (791 fragmentos). El resto del texto original está en inglés.
 
 **Fuentes descartadas:**
 
+- **Documentación web de Limelight**: no indica una licencia. El asistente solo enlaza a su búsqueda. De Limelight se usa la biblioteca, que es MIT.
 - **Chief Delphi**: su `robots.txt` indica `ai-train=no`. El asistente solo enlaza a la búsqueda del foro, sin copiar mensajes.
 - **FRCDesign.org**: no indica una licencia. Haría falta pedir permiso.
 
@@ -124,14 +132,17 @@ Cuando existe traducción oficial de WPILib al español, se muestra esa versión
 
 | Prueba | Resultado |
 |---|---|
-| Preguntas usadas para ajustar el buscador | 28 de 30 |
-| **Preguntas nuevas, sin ajustar** | **12 de 16** |
+| Preguntas usadas para ajustar el buscador | 29 de 30 |
+| Segundo grupo de preguntas | 16 de 16 |
+| Phoenix 6, PathPlanner y Limelight | 15 de 16 |
 | Temas ajenos que no responde como técnicos | 10 de 10 |
 | Charla reconocida | 10 de 10 |
 
-La segunda fila es la más representativa. Después se añadieron al glosario algunos términos que faltaban y esas mismas preguntas subieron a 14 de 16, una cifra que ya no es independiente.
+**Ninguna de estas cifras es independiente**: los tres grupos sirvieron para ajustar el buscador. La única medida con preguntas nuevas fue la primera del segundo grupo, **12 de 16**, con una versión anterior. Con preguntas reales conviene esperar algo más cercano a esa cifra.
 
-`python asistente_frc/evaluar_seguidas.py` mide las preguntas seguidas con 24 casos: acierta 24 de 24. Parte de esos casos sirvieron para ajustarlo.
+`python asistente_frc/evaluar_codigo.py` comprueba de qué página sale el código al pedir un ejemplo: 15 de 16, también con casos usados para ajustarlo.
+
+`python asistente_frc/evaluar_seguidas.py` mide las preguntas seguidas con 27 casos: acierta 27 de 27. Parte de esos casos sirvieron para ajustarlo.
 
 `python asistente_frc/evaluar_explicaciones.py` redacta 12 explicaciones para revisarlas a mano. En la última revisión tardaron entre 5 y 32 segundos en un Intel Core i5-6500. En dos casos respondió que la documentación no lo decía.
 
@@ -141,8 +152,8 @@ Durante el desarrollo cometió errores serios, como dar a un motor el torque de 
 
 - Encontrar la página correcta no garantiza que el primer fragmento mostrado conteste la pregunta. Revisa también los otros enlaces.
 - Las explicaciones pueden contener errores que la comprobación no detecte, por ejemplo una relación mal entendida entre dos datos correctos.
-- Cada pregunta técnica se busca por separado: no entiende "¿y en Python?" como continuación.
+- Con Phoenix 6, PathPlanner y Limelight todavía falla en algunos temas. Por ejemplo, no explica cómo conectar un CANcoder a un Kraken ni cómo actualizar el firmware de un Kraken.
 - Game Manual 0 está pensado para FTC. Sus principios mecánicos sirven, pero los tamaños, materiales y reglas pueden ser distintos en FRC.
-- No incluye el manual del juego. **Comprueba siempre las reglas oficiales vigentes**.
+- No incluye el manual del juego. Si preguntas por el peso o las medidas máximas del robot, o por el reglamento, te remite al manual oficial. **Comprueba siempre las reglas oficiales vigentes**.
 - La documentación de WPILib es la de 2026. La temporada 2027 cambia el sistema de control.
 - Antes de conectar electrónica, verifica los datos en la página original.

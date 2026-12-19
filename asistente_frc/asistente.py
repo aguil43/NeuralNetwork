@@ -14,20 +14,28 @@ import re
 import textwrap
 from urllib.parse import quote_plus
 
-from buscador import LENGUAJES, PIDE_CODIGO, Buscador, ampliar, codigo_en
+from buscador import LENGUAJES, PIDE_CODIGO, Buscador, ampliar, codigo_en, productos
 from ejemplos import (EJEMPLOS, PIDE_GITHUB, BuscadorEjemplos, enlace_github,
-                      para_explicar, tema_de)
+                      para_explicar, solo_tema, tema_de)
 from explicador import ARCHIVO_MODELO, FRAGMENTOS_A_EXPLICAR, Explicador, filas_originales, sin_respaldo
 
 MINIMO_CHARLA = 0.90      # parecido con los ejemplos de charla
 MINIMO_DOCUMENTOS = 0.81  # parecido con la documentación
 MINIMO_TECNICO = 0.79     # igual, si la pregunta usa términos técnicos
 PREGUNTA = re.compile(r"\?|^\W*(qu[eé]|c[oó]mo|cu[aá]l|cu[aá]nt|d[oó]nde|por qu[eé]|para qu[eé])\b", re.I)
+COLOR = re.compile(r"\b(naranja|roj[oa]|verde|amarill[oa]|azul|morad[oa]|magenta|blanc[oa]|cian)s?\b", re.I)
 MAX_LINEAS_CODIGO = 40
 MAX_PALABRAS_SEGUIDA = 12  # una pregunta más larga suele entenderse sola
 # Empieza como continuación de algo, sin contar "¿y tú?", que es charla
 CONTINUA = re.compile(r"^\W*(y|pero|entonces|ahora)\b(?!\W+(t[uú]|a ti|vos|usted)\b)", re.I)
 
+# Lo que fija el reglamento de cada temporada, que no está entre las fuentes
+REGLAMENTO = re.compile(
+    r"\b(reglas? del (juego|robot)|reglamento|es legal|son legales|penalizaci[oó]n\w*|inspecci[oó]n del robot)\b"
+    r"|^(?=.*\brobot\b)(?=.*\b(m[aá]xim[oa]s?|l[ií]mite|permitid[oa]s?)\b)"
+    r"(?=.*\b(pes[oae]r?|med(ir|idas?)|altura|alto|tama[ñn]o|dimensiones|per[ií]metro)\b)", re.I)
+# Se refiere a algo ya dicho
+ALUDE = re.compile(r"\b(lo|eso|esto|es[ae]|est[ae]|ello)\b", re.I)
 # "¿y de otros equipos?", "ahora del equipo 1540", "¿y en github?"
 CAMBIA_ORIGEN = re.compile(r"^\W*(?:(?:y|ahora)\W+)?(?:(?:el|la|los|las|uno?)\s+)?((?:en|del?)\b.*?)\W*$", re.I)
 
@@ -43,7 +51,9 @@ def cargar_buscador():
 def decidir(buscador, pregunta, cantidad=3):
     """Devuelve (destino, resultados, parecidos)."""
     resultados, documentos, charla = buscador.buscar(pregunta, cantidad)
-    tecnica = ampliar(pregunta) != pregunta and PREGUNTA.search(pregunta)
+    # Un color por sí solo no hace técnica una pregunta ("lavar una camisa blanca").
+    sin_colores = COLOR.sub("", pregunta)
+    tecnica = ampliar(sin_colores) != sin_colores and PREGUNTA.search(pregunta)
     if tecnica and documentos >= MINIMO_TECNICO:
         destino = "documentos"
     elif charla >= MINIMO_CHARLA and charla > documentos + 0.04:
@@ -200,11 +210,18 @@ class Asistente:
         if not (self.previa and self.explicador) or len(texto.split()) > MAX_PALABRAS_SEGUIDA:
             return texto
         tecnica = CONTINUA.search(texto) or PIDE_CODIGO.search(texto)
+        if not CONTINUA.search(texto) and not ALUDE.search(texto) and (
+                productos(texto) or PIDE_CODIGO.search(texto) and solo_tema(texto)):
+            return texto  # ya dice de qué trata
         if not tecnica and decidir(self.buscador, texto)[0] == "charla":
             return texto
         completa = self.explicador.completar(self.previa, texto)
         if re.findall(r"[\w+]+", completa.lower()) == re.findall(r"[\w+]+", texto.lower()):
             return texto
+        cambia_lenguaje = any(re.search(rf"(?<!\w){re.escape(n)}(?!\w)", texto.lower())
+                              for n in LENGUAJES)
+        if (cambia_lenguaje or PIDE_CODIGO.search(texto)) and not PIDE_CODIGO.search(completa):
+            completa += " con código"
         print(f"(Entendido como: {completa})\n")
         return completa
 
@@ -230,6 +247,10 @@ class Asistente:
             self.historial.append(
                 self.chat.responder(self.modelo, self.tokenizador, self.historial))
             print(f"Neurona: {self.historial[-1]}\n")
+        elif REGLAMENTO.search(texto):
+            # Otras fuentes dan pesos o medidas típicas, que no son el límite oficial.
+            print("Neurona: Eso lo fija el manual del juego de cada temporada, que todavía no está "
+                  "entre mis fuentes. Consúltalo en el manual oficial de FIRST.\n")
         elif destino == "documentos":
             self.previa = texto
             self.responder_con_documentos(texto, resultados, pide_codigo)
@@ -276,6 +297,10 @@ class Asistente:
         if pide_codigo and self.github:
             self.ejemplos, self.pregunta = self.github.buscar(texto, self.lenguaje), texto
             listar_ejemplos(self.ejemplos, texto, self.lenguaje)
+        if "limelight" in texto.lower():
+            # Su documentación web no tiene licencia para copiarla: solo se enlaza.
+            print("Buscar en la documentación de Limelight: "
+                  f"https://docs.limelightvision.io/search?q={quote_plus(tema_de(DE_PREGUNTA.sub(" ", ampliar(texto))))}")
         print(f"Buscar en el foro Chief Delphi: {enlace_foro(texto)}\n")
 
 

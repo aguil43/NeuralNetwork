@@ -26,7 +26,8 @@ Reglas:
 - Cita el fragmento después de cada idea, así: [1].
 - Escribe texto sencillo para una terminal: sin LaTeX ni signos $.
 - Copia los números con su unidad y di siempre de qué modelo o pieza son. Si hay varios modelos, da el dato de cada uno por separado.
-- Si los fragmentos no responden la pregunta, contesta solo: "La documentación encontrada no responde a esto."
+- Si responden solo en parte, explica lo que sí dicen y aclara qué falta.
+- Si no dicen nada sobre la pregunta, contesta solo: "La documentación encontrada no responde a esto."
 - No traduzcas nombres de clases, métodos, menús ni productos.
 - Responde primero lo que se pregunta. Máximo 150 palabras, sin introducción ni despedida."""
 
@@ -112,6 +113,9 @@ def construir_mensajes(pregunta, fragmentos, lenguaje=None, con_codigo=False):
                 {"role": "user", "content": f"Archivo {f['ruta']}. {f['texto']}\n\n"
                                             f"{f['codigo'][0][1]}\n\nExplica este código."}]
     encargo = encargo_de_codigo(fragmentos, lenguaje) if con_codigo else ""
+    if re.search(r"kraken|falcon|talon ?fx", pregunta, re.I):
+        encargo += (" Ten en cuenta que los motores Kraken y Falcon llevan integrado un Talon FX, y "
+                    "que los fragmentos de Phoenix 6 valen para todos los dispositivos de CTRE.")
     return [{"role": "system", "content": INSTRUCCIONES + INSTRUCCIONES_CODIGO * con_codigo},
             {"role": "user", "content": f"Fragmentos de la documentación:\n\n{fuentes}\n\n"
                                         f"Pregunta: {pregunta}\n\nResponde en español, aunque los "
@@ -164,15 +168,20 @@ def sin_respaldo(explicacion, pregunta, fragmentos):
     todo = [f"{f['ruta']} {f['texto']} {f.get('espanol', '')} {f['codigo']}" for f in fragmentos]
     dudosos = []
     texto = re.sub(r"^\s*\d+[.)] ", "", explicacion, flags=re.M)  # listas numeradas
-    # Cada frase llega hasta su cita; lo que quede sin citar se compara con todo.
-    for frase, citas in re.findall(r"(.*?)((?:\s*\[\d+(?:, ?\d+)*\])+|\Z)", texto, re.S):
-        indices = [int(n) - 1 for n in re.findall(r"\d+", citas)]
-        citados = [todo[i] for i in indices if 0 <= i < len(todo)] or todo
-        fuente = " ".join(citados) + " " + pregunta
-        dudosos += sorted(numeros(frase) - numeros(fuente))
-        dudosos += sorted(es for es, en in colores(frase)
-                          if not re.search(rf"\b({es}|{en})\b", " ".join(citados), re.I))
-        dudosos += sorted(n for n in nombres_de_codigo(frase) if n.lower() not in fuente.lower())
+    for parrafo in texto.split("\n"):
+        frases = re.split(r"(?<=[.;])\s+(?!\[\d)", parrafo)
+        citas = [[int(n) - 1 for grupo in re.findall(r"\[([\d, ]+)\]", f)
+                  for n in re.findall(r"\d+", grupo)] for f in frases]
+        for i, frase in enumerate(frases):
+            # Sin cita propia, vale la siguiente del párrafo o, si no hay, la anterior.
+            indices = next((c for c in citas[i:] + citas[:i][::-1] if c), [])
+            citados = [todo[n] for n in indices if 0 <= n < len(todo)] or todo
+            fuente = " ".join(citados) + " " + pregunta
+            frase = re.sub(r"\[[\d, ]+\]", " ", frase)
+            dudosos += sorted(numeros(frase) - numeros(fuente))
+            dudosos += sorted(es for es, en in colores(frase)
+                              if not re.search(rf"\b({es}|{en})\b", " ".join(citados), re.I))
+            dudosos += sorted(n for n in nombres_de_codigo(frase) if n.lower() not in fuente.lower())
     return list(dict.fromkeys(dudosos))
 
 
@@ -198,6 +207,7 @@ class Explicador:
             construir_mensajes(pregunta, fragmentos, lenguaje, con_codigo),
             temperature=0.2, top_p=0.9, max_tokens=MAX_TOKENS, stream=True)
         for parte in respuesta:
-            yield parte["choices"][0]["delta"].get("content") or ""
+            # A veces escribe fórmulas con $ aunque se le pida que no.
+            yield (parte["choices"][0]["delta"].get("content") or "").replace("$", "")
             if parte["choices"][0].get("finish_reason") == "length":
                 yield "...\n(Respuesta recortada por ser muy larga. Pregunta por una parte concreta.)"

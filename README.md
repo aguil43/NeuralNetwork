@@ -61,7 +61,7 @@ Los tiempos se midieron en un Intel Core i5-6500 de 4 núcleos.
 | Red de NumPy | 360 dígitos de 8x8 | 95.0% de aciertos |
 | CNN | 10 000 dígitos de MNIST | 98.97% de aciertos |
 | Mini-GPT | 26 casos de conversación | 85% de respuestas al tema, con una ayuda programada para los nombres (60% sin ella); ver [su README](chat_transformer/README.md#resultados) |
-| Asistente de FRC | 16 preguntas nuevas | 12 con una página correcta entre las tres primeras; ver [su README](asistente_frc/README.md#resultados) |
+| Asistente de FRC | 16 preguntas nuevas (primera versión) | 12 con una página correcta entre las tres primeras; ver [su README](asistente_frc/README.md#resultados) |
 
 Los dos primeros porcentajes no son directamente comparables, porque usan conjuntos de datos distintos.
 
@@ -71,7 +71,7 @@ Los dos primeros porcentajes no son directamente comparables, porque usan conjun
 - **MNIST**: Y. LeCun, C. Cortes y C. Burges, descargado con torchvision.
 - **Subtítulos en español**: [OpenSubtitles](http://www.opensubtitles.org), a través de [OPUS](https://opus.nlpl.eu). P. Lison y J. Tiedemann, *OpenSubtitles2016*, LREC 2016.
 - **Wikipedia en español** (CC BY-SA 3.0): copia `wikimedia/wikipedia` de Hugging Face, versión 20231101. Solo se usan artículos de ingeniería.
-- **Documentación de FRC**: WPILib, REV Robotics, Game Manual 0 y PhotonVision. Las licencias están en [`asistente_frc/`](asistente_frc/README.md#fuentes).
+- **Documentación de FRC**: WPILib, REV Robotics, Game Manual 0, PhotonVision, CTR Electronics (Phoenix 6), PathPlanner y la biblioteca de Limelight. Las licencias están en [`asistente_frc/`](asistente_frc/README.md#fuentes).
 - **Modelo de búsqueda**: [`intfloat/multilingual-e5-small`](https://huggingface.co/intfloat/multilingual-e5-small) (MIT).
 - **Código de ejemplo**: proyectos oficiales, de fabricantes y de equipos de FRC, con licencia MIT o BSD. La lista está en [asistente_frc/README.md](asistente_frc/README.md).
 - **Modelo de explicaciones**: [Gemma 4 E2B](https://huggingface.co/unsloth/gemma-4-E2B-it-qat-GGUF), de Google (Apache 2.0).
