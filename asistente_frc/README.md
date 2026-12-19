@@ -1,0 +1,140 @@
+# Asistente de FIRST Robotics
+
+Responde preguntas en español sobre programación, electrónica y mecánica de FRC. Busca en la documentación, explica en español lo que encuentra y da la dirección de cada fuente.
+
+## Uso
+
+```bash
+python asistente_frc/indexar.py            # una vez: descarga las fuentes y crea el índice
+python asistente_frc/descargar_modelo.py   # una vez: modelo para explicar (2.6 GB)
+python asistente_frc/ejemplos.py           # una vez: código de GitHub (77 MB)
+python asistente_frc/asistente.py          # conversar en la terminal
+python asistente_frc/web.py                # o en el navegador: http://127.0.0.1:8001
+```
+
+Necesita también el chat entrenado de [`chat_transformer`](../chat_transformer/README.md). Sin el modelo de explicaciones también funciona, pero muestra solo el texto original.
+
+| Orden | Función |
+|---|---|
+| `/java`, `/python`, `/c++` | Elige el lenguaje de los ejemplos de código |
+| `/ver 2` | Muestra y explica el ejemplo de GitHub número 2 |
+| `/ver 2 completo` | Muestra el archivo entero |
+| `/explicar` | Activa o quita las explicaciones |
+| `/original` | Muestra el texto original de la última respuesta |
+| `/salir` | Termina |
+
+La primera vez se descarga el modelo de búsqueda. Después puede funcionar sin internet.
+
+## Cómo funciona
+
+Cada mensaje sigue uno de tres caminos:
+
+| Mensaje | Quién responde |
+|---|---|
+| Pregunta técnica | El buscador encuentra los fragmentos y Gemma los explica, con sus enlaces |
+| Charla | El Transformer entrenado en este proyecto |
+| Otra cosa | Dice que no encontró nada fiable |
+
+El buscador combina dos métodos:
+
+- **Por significado**: un modelo multilingüe ya entrenado relaciona preguntas en español con textos en inglés.
+- **Por palabras (BM25)**: programado aquí con NumPy, encuentra nombres exactos como `PIDController`. Un glosario traduce los términos habituales de FRC.
+
+### Página web
+
+`web.py` abre el mismo asistente en el navegador, en el puerto 8001 (o el que indiques: `python asistente_frc/web.py 8080`). Al arrancar muestra dos direcciones: una para esta computadora y otra para el resto de la red privada, para que lo use todo el equipo.
+
+- Cada navegador tiene su propia conversación. "Nueva conversación" la reinicia.
+- Arriba se elige el lenguaje del código y si se explica en español. Los ejemplos de GitHub y el texto original tienen botones.
+- La respuesta aparece mientras se escribe. Como todo corre en la CPU, se responde a una persona a la vez; las demás ven "Esperando turno".
+- No tiene contraseña: cualquiera en la misma red puede usarla. No la abras a internet.
+
+### Código
+
+Si la pregunta pide código o un ejemplo ("explícame el PID con código"), se muestran los ejemplos de la documentación **copiados, no escritos por el modelo**, y después la explicación de cada uno. Salen en el lenguaje elegido; también puedes nombrarlo en la pregunta ("en python"). Si no hay ejemplos en ese lenguaje, se muestran en otro y se avisa. Son fragmentos: no siempre forman un programa completo.
+
+### Código de GitHub
+
+`ejemplos.py` busca en una copia local de proyectos de la temporada 2026: 1472 archivos en Java, Python y C++.
+
+- Al pedir código, la respuesta termina con una lista de ejemplos de proyectos. `/ver` los muestra.
+- Si la pregunta menciona GitHub, o pide código "de equipos", "de fabricantes" u "oficial", responde directamente con ellos. También vale un equipo concreto: "código de shooter del equipo 1540".
+- Cada ejemplo muestra su autor, su licencia y un enlace al archivo exacto.
+
+| Autor | Tipo | Proyecto | Licencia |
+|---|---|---|---|
+| WPILib | oficial | [wpilibsuite/allwpilib](https://github.com/wpilibsuite/allwpilib/tree/1fd159938f65ee9d0b22c8a369030b68e0efa82c) | BSD-3-Clause |
+| RobotPy | oficial | [robotpy/examples](https://github.com/robotpy/examples/tree/70cfcfc3965229309c3b0b6264e1789225d080b0) | BSD-3-Clause |
+| REV Robotics | fabricante | [REVrobotics/REVLib-Examples](https://github.com/REVrobotics/REVLib-Examples/tree/6b03aa4537a4d3c6e0362db486860fe4186f9df9) | BSD-3-Clause |
+| REV Robotics | fabricante | [REVrobotics/MAXSwerve-Java-Template](https://github.com/REVrobotics/MAXSwerve-Java-Template/tree/b6145898c3103c22dc060c8133f6672a8afa1844) | BSD-3-Clause |
+| PhotonVision | fabricante | [PhotonVision/photonvision](https://github.com/PhotonVision/photonvision/tree/a5be3d062ce5c145f4a759b0207057f218cda6b3) | MIT |
+| Equipo 6328 | equipo | [Mechanical-Advantage/RobotCode2026Public](https://github.com/Mechanical-Advantage/RobotCode2026Public/tree/5f53c922f3bac7607c73b57f71a4e3fa2c1c95f3) | MIT |
+| Equipo 5000 | equipo | [hammerheads5000/2026Rebuilt](https://github.com/hammerheads5000/2026Rebuilt/tree/279745f273441470f86b78dece9d9c8653db0e2c) | MIT |
+| Equipo 694 | equipo | [StuyPulse/StuyPlus-2026](https://github.com/StuyPulse/StuyPlus-2026/tree/732c6bfab68502941443c553dab9ecc14b7d0779) | MIT |
+| Equipo 4915 | equipo | [Spartronics4915/2026-Rebuilt](https://github.com/Spartronics4915/2026-Rebuilt/tree/4e46806189dab9ac701b6202adfd11d7e84dde42) | MIT |
+| Equipo 2910 | equipo | [FRCTeam2910/2026CompetitionRobot-Public](https://github.com/FRCTeam2910/2026CompetitionRobot-Public/tree/921c85bf725fbd9c488eb7d557e0e065640da095) | MIT |
+| CurtinFRC | equipo | [CurtinFRC/2026-Rebuilt](https://github.com/CurtinFRC/2026-Rebuilt/tree/c5b14932c6ec97302b9b212264bbffe04bd3c720) | MIT |
+| Equipo 1540 | equipo | [flamingchickens1540/robot2026](https://github.com/flamingchickens1540/robot2026/tree/f59a598093d7da52bc0823b3542102b32ea6cbba) | MIT |
+| Equipo 4533 | equipo | [4533-phoenix/frc-2026-robot](https://github.com/4533-phoenix/frc-2026-robot/tree/0562b3e925a8fecc90e870e74b5171d786176531) | BSD-3-Clause |
+| Equipo 4593 | equipo | [RapidAcceleration-4593/2026RapidAcceleration](https://github.com/RapidAcceleration-4593/2026RapidAcceleration/tree/e8917336ffd1704ce09c12731e3569c83481ce7b) | BSD-3-Clause |
+| Equipo 6622 | equipo | [stan-robotix-6622/2026-StanRobotix-FRC](https://github.com/stan-robotix-6622/2026-StanRobotix-FRC/tree/b46b954fb0e7eedc53e1478cc3bbba30492b2c27) | MIT |
+| Equipo 6722 | equipo | [LED-Robotics/Rebuilt-6722](https://github.com/LED-Robotics/Rebuilt-6722/tree/64f69bfcee1f4dc920dd7389bcae050b4355ddf5) | MIT |
+
+Solo se incluyen proyectos con una licencia que permite reutilizarlos, y se omiten los archivos con cabecera GPL. Muchos equipos publican su código sin licencia propia: para buscarlos, la respuesta enlaza a la búsqueda de GitHub, que pide iniciar sesión. Por el mismo motivo faltan los ejemplos de CTRE (Phoenix 6).
+
+**Para añadir un equipo**, comprueba que tenga un archivo `LICENSE` propio (`WPILib-License.md` no basta: cubre el código de WPILib), añade una línea a `PROYECTOS` y ejecuta `ejemplos.py` otra vez.
+
+El código de un equipo está hecho para su robot. Revisa identificadores CAN, constantes y sentido de giro antes de usarlo, y respeta la licencia si lo copias.
+
+### Explicaciones
+
+Las redacta [Gemma 4 E2B](https://huggingface.co/unsloth/gemma-4-E2B-it-qat-GGUF) (Apache 2.0), un modelo ya entrenado que se ejecuta en esta computadora. Un modelo tan pequeño se equivoca, sobre todo al leer tablas, así que hay varias protecciones:
+
+- Recibe solo los fragmentos encontrados, con la orden de no añadir nada y de citar cada idea.
+- Los números, colores y nombres de código de cada frase se comparan con el fragmento que cita. Si no están, aparece un aviso **⚠**.
+- Las filas de tablas relacionadas se muestran copiadas del original. **Si difieren de la explicación, valen las filas.**
+
+## Fuentes
+
+Se revisaron la licencia y el `robots.txt` de cada sitio en diciembre de 2026.
+
+| Fuente | Fragmentos | Permiso | Cubre sobre todo |
+|---|---|---|---|
+| [WPILib 2026](https://docs.wpilib.org/en/stable/) | 2584 | CC BY 4.0 | Programación y electrónica |
+| [REV Robotics](https://docs.revrobotics.com/) | 1954 | `robots.txt` autoriza búsqueda, uso y entrenamiento de IA | Motores, controladores y estructura |
+| [Game Manual 0](https://gm0.org/) | 632 | CC BY-NC 2.0, **sin uso comercial** | Mecánica y diseño |
+| [PhotonVision](https://docs.photonvision.org/) | 317 | GPL-3.0 | Visión |
+
+Cuando existe traducción oficial de WPILib al español, se muestra esa versión (799 fragmentos). El resto del texto original está en inglés.
+
+**Fuentes descartadas:**
+
+- **Chief Delphi**: su `robots.txt` indica `ai-train=no`. El asistente solo enlaza a la búsqueda del foro, sin copiar mensajes.
+- **FRCDesign.org**: no indica una licencia. Haría falta pedir permiso.
+
+## Resultados
+
+`python asistente_frc/evaluar_buscador.py` comprueba si aparece una página correcta entre los tres primeros resultados.
+
+| Prueba | Resultado |
+|---|---|
+| Preguntas usadas para ajustar el buscador | 28 de 30 |
+| **Preguntas nuevas, sin ajustar** | **12 de 16** |
+| Temas ajenos que no responde como técnicos | 10 de 10 |
+| Charla reconocida | 10 de 10 |
+
+La segunda fila es la más representativa. Después se añadieron al glosario algunos términos que faltaban y esas mismas preguntas subieron a 14 de 16, una cifra que ya no es independiente.
+
+`python asistente_frc/evaluar_explicaciones.py` redacta 12 explicaciones para revisarlas a mano. En la última revisión tardaron entre 5 y 32 segundos en un Intel Core i5-6500. En dos casos respondió que la documentación no lo decía.
+
+Durante el desarrollo cometió errores serios, como dar a un motor el torque de otro o interpretar mal una luz de fallo. Se corrigieron esos casos, pero pueden aparecer otros parecidos.
+
+## Limitaciones
+
+- Encontrar la página correcta no garantiza que el primer fragmento mostrado conteste la pregunta. Revisa también los otros enlaces.
+- Las explicaciones pueden contener errores que la comprobación no detecte, por ejemplo una relación mal entendida entre dos datos correctos.
+- Cada pregunta técnica se busca por separado: no entiende "¿y en Python?" como continuación.
+- Game Manual 0 está pensado para FTC. Sus principios mecánicos sirven, pero los tamaños, materiales y reglas pueden ser distintos en FRC.
+- No incluye el manual del juego. **Comprueba siempre las reglas oficiales vigentes**.
+- La documentación de WPILib es la de 2026. La temporada 2027 cambia el sistema de control.
+- Antes de conectar electrónica, verifica los datos en la página original.

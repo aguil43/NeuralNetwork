@@ -1,0 +1,5 @@
+.venv/
+__pycache__/
+# Se descargan o se generan al ejecutar los programas
+datos/
+salida/
