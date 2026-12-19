@@ -48,6 +48,32 @@ Reglas:
 - Texto sencillo para una terminal, sin LaTeX. Máximo 130 palabras."""
 
 
+INSTRUCCIONES_SEGUIDA = """Reescribes la última pregunta de una conversación sobre robots de FRC para que se entienda sola.
+- Si depende de la pregunta anterior, añade el tema que le falta.
+- Si ya se entiende sola o cambia de tema, devuélvela igual.
+- No la respondas. Escribe solo la pregunta, en español.
+
+Anterior: ¿qué es un potenciómetro?
+Última: ¿y cómo lo conecto?
+Pregunta: ¿cómo conecto un potenciómetro?
+
+Anterior: código para un solenoide
+Última: ahora en c++
+Pregunta: código para un solenoide en c++
+
+Anterior: ¿qué voltaje usa el roboRIO?
+Última: ¿y cuánto mide?
+Pregunta: ¿cuánto mide el roboRIO?
+
+Anterior: código de un brazo en github
+Última: ¿y de fabricantes?
+Pregunta: código de un brazo de fabricantes en github
+
+Anterior: ¿qué es un potenciómetro?
+Última: ¿cómo mido la batería?
+Pregunta: ¿cómo mido la batería?"""
+
+
 def recortar(texto, palabras):
     """Corta por líneas completas para no dejar frases a medias."""
     lineas, total = [], 0
@@ -155,6 +181,16 @@ class Explicador:
         from llama_cpp import Llama
 
         self.modelo = Llama(str(ARCHIVO_MODELO), n_ctx=6144, n_threads=4, verbose=False)
+
+    def completar(self, anterior, pregunta):
+        """Completa una pregunta que depende de la anterior ("¿y en Python?")."""
+        respuesta = self.modelo.create_chat_completion(
+            [{"role": "system", "content": INSTRUCCIONES_SEGUIDA},
+             {"role": "user", "content": f"Anterior: {anterior}\nÚltima: {pregunta}\nPregunta:"}],
+            temperature=0, max_tokens=60)
+        completa = respuesta["choices"][0]["message"]["content"].strip()
+        # Ante una respuesta rara, vale más la pregunta tal como se escribió.
+        return completa if completa and "\n" not in completa and len(completa) < 250 else pregunta
 
     def __call__(self, pregunta, fragmentos, lenguaje=None, con_codigo=False):
         """Entrega la explicación por trozos, según se va escribiendo."""

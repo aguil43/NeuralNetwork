@@ -49,6 +49,12 @@ El buscador combina dos métodos:
 - La respuesta aparece mientras se escribe. Como todo corre en la CPU, se responde a una persona a la vez; las demás ven "Esperando turno".
 - No tiene contraseña: cualquiera en la misma red puede usarla. No la abras a internet.
 
+- El botón "No me sirvió" guarda la pregunta, la respuesta y un comentario opcional en `salida/opiniones.jsonl`, en esta computadora y sin decir quién preguntó. Para revisarlas: `python asistente_frc/opiniones.py`.
+
+### Preguntas seguidas
+
+Entiende las preguntas que dependen de la anterior: después de "explícame el PID con código" puedes escribir "¿y en Python?", "¿para qué sirve la I?" o "¿y de otros equipos?". Gemma completa la pregunta, y la respuesta empieza con "(Entendido como: ...)" para que veas si la interpretó bien. Solo recuerda la última pregunta técnica. Sin el modelo de explicaciones, solo funcionan los cambios de origen, como "¿y en github?".
+
 ### Código
 
 Si la pregunta pide código o un ejemplo ("explícame el PID con código"), se muestran los ejemplos de la documentación **copiados, no escritos por el modelo**, y después la explicación de cada uno. Salen en el lenguaje elegido; también puedes nombrarlo en la pregunta ("en python"). Si no hay ejemplos en ese lenguaje, se muestran en otro y se avisa. Son fragmentos: no siempre forman un programa completo.
@@ -124,6 +130,8 @@ Cuando existe traducción oficial de WPILib al español, se muestra esa versión
 | Charla reconocida | 10 de 10 |
 
 La segunda fila es la más representativa. Después se añadieron al glosario algunos términos que faltaban y esas mismas preguntas subieron a 14 de 16, una cifra que ya no es independiente.
+
+`python asistente_frc/evaluar_seguidas.py` mide las preguntas seguidas con 24 casos: acierta 24 de 24. Parte de esos casos sirvieron para ajustarlo.
 
 `python asistente_frc/evaluar_explicaciones.py` redacta 12 explicaciones para revisarlas a mano. En la última revisión tardaron entre 5 y 32 segundos en un Intel Core i5-6500. En dos casos respondió que la documentación no lo decía.
 

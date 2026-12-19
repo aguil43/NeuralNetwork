@@ -18,6 +18,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import opiniones
 from asistente import Asistente
 
 DIRECCION = "0.0.0.0"  # todas las interfaces; "127.0.0.1" = solo esta computadora
@@ -96,7 +97,23 @@ class Servidor(BaseHTTPRequestHandler):
         else:
             self.responder_simple(404, "text/plain; charset=utf-8", "No existe")
 
+    def guardar_opinion(self):
+        try:
+            largo = int(self.headers.get("Content-Length", 0))
+            if not 0 < largo <= 5 * opiniones.MAX_RESPUESTA:
+                raise ValueError
+            datos = json.loads(self.rfile.read(largo))
+            pregunta, respuesta = str(datos["pregunta"]), str(datos["respuesta"])
+            comentario = str(datos.get("comentario", ""))
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return self.responder_simple(400, "text/plain; charset=utf-8", "Petición no válida")
+        guardada = opiniones.guardar(pregunta, respuesta, comentario)
+        self.responder_simple(200 if guardada else 507, "text/plain; charset=utf-8",
+                              "Guardada" if guardada else "Sin espacio")
+
     def do_POST(self):
+        if self.path == "/opinion":
+            return self.guardar_opinion()
         if self.path != "/preguntar":
             return self.responder_simple(404, "text/plain; charset=utf-8", "No existe")
         try:
@@ -196,12 +213,17 @@ PAGINA = r"""<!DOCTYPE html>
   .bienvenida { color: var(--suave); text-align: center; margin: 24px auto; max-width: 560px; }
   .bienvenida .ejemplos { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 12px; }
   footer { background: var(--panel); border-top: 1px solid var(--borde); padding: 10px 16px; }
-  form { max-width: 860px; margin: 0 auto; display: flex; gap: 8px; }
+  #formulario { max-width: 860px; margin: 0 auto; display: flex; gap: 8px; }
+  .opinion { display: flex; gap: 8px; margin-top: 8px; }
+  .opinion input {
+    flex: 1; min-width: 0; font: inherit; font-size: 14px; color: var(--texto);
+    background: var(--fondo); border: 1px solid var(--borde); border-radius: 6px; padding: 5px 10px;
+  }
   textarea {
     flex: 1; resize: none; font: inherit; color: var(--texto); background: var(--fondo);
     border: 1px solid var(--borde); border-radius: 8px; padding: 9px 12px; max-height: 160px;
   }
-  form button { background: var(--acento); color: #fff; border: none; padding: 0 18px; font-size: 15px; }
+  #enviar { background: var(--acento); color: #fff; border: none; padding: 0 18px; font-size: 15px; }
   .nota { max-width: 860px; margin: 6px auto 0; font-size: 12px; color: var(--suave); }
 </style>
 </head>
@@ -297,7 +319,7 @@ function dibujar(caja, texto, terminado) {
     const p = document.createElement("p");
     if (/^(Fuentes|Código en proyectos de GitHub|Código de la documentación|Datos copiados del original|También puede servirte)/.test(linea)) p.className = "titulo";
     else if (/^⚠|^No encontré ejemplos en/.test(linea)) p.className = "aviso";
-    else if (/^(Buscar en|\s+https?:)/.test(linea)) p.className = "tenue";
+    else if (/^(Buscar en|\(Entendido como|\s+https?:)/.test(linea)) p.className = "tenue";
     conEnlaces(p, linea);
     caja.appendChild(p);
   }
@@ -316,6 +338,47 @@ function dibujar(caja, texto, terminado) {
   }
   if (ver.has("original")) acciones.appendChild(boton("Texto original", "/original"));
   if (acciones.children.length) caja.appendChild(acciones);
+}
+
+// Guarda la respuesta que no sirvió, con un comentario opcional.
+function botonOpinion(caja, pregunta, respuesta) {
+  const b = document.createElement("button");
+  b.type = "button"; b.textContent = "No me sirvió";
+  b.addEventListener("click", () => {
+    b.remove();
+    const form = document.createElement("form");
+    form.className = "opinion";
+    const campo = document.createElement("input");
+    campo.maxLength = 500; campo.placeholder = "¿Qué falló? (opcional)";
+    campo.setAttribute("aria-label", "Qué falló");
+    const listo = document.createElement("button");
+    listo.type = "submit"; listo.textContent = "Guardar";
+    form.append(campo, listo);
+    form.addEventListener("submit", async e => {
+      e.preventDefault();
+      listo.disabled = true;
+      let bien = false;
+      try {
+        bien = (await fetch("/opinion", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pregunta, respuesta: respuesta.slice(0, 20000), comentario: campo.value }),
+        })).ok;
+      } catch (error) { /* se avisa abajo */ }
+      if (!bien) { listo.disabled = false; listo.textContent = "No se guardó. Reintentar"; return; }
+      const p = document.createElement("p");
+      p.className = "tenue"; p.textContent = "Guardada para revisarla. Gracias.";
+      form.replaceWith(p);
+    });
+    caja.appendChild(form);
+    campo.focus();
+  });
+  let acciones = caja.querySelector(".acciones");
+  if (!acciones) {
+    acciones = document.createElement("div");
+    acciones.className = "acciones";
+    caja.appendChild(acciones);
+  }
+  acciones.appendChild(b);
 }
 
 function boton(nombre, orden) {
@@ -374,6 +437,7 @@ async function preguntar(texto, mostrado) {
     const final = await enviarAlServidor(texto, caja);
     caja.classList.remove("escribiendo");
     dibujar(caja, final.trim() || "(sin respuesta)", true);
+    botonOpinion(caja, texto, final);
   } catch (error) {
     caja.classList.remove("escribiendo");
     caja.textContent = "No se pudo conectar con el asistente. ¿Sigue abierto el programa web.py?";

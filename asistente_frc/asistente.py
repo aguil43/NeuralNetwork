@@ -16,7 +16,7 @@ from urllib.parse import quote_plus
 
 from buscador import LENGUAJES, PIDE_CODIGO, Buscador, ampliar, codigo_en
 from ejemplos import (EJEMPLOS, PIDE_GITHUB, BuscadorEjemplos, enlace_github,
-                      para_explicar)
+                      para_explicar, tema_de)
 from explicador import ARCHIVO_MODELO, FRAGMENTOS_A_EXPLICAR, Explicador, filas_originales, sin_respaldo
 
 MINIMO_CHARLA = 0.90      # parecido con los ejemplos de charla
@@ -24,6 +24,16 @@ MINIMO_DOCUMENTOS = 0.81  # parecido con la documentación
 MINIMO_TECNICO = 0.79     # igual, si la pregunta usa términos técnicos
 PREGUNTA = re.compile(r"\?|^\W*(qu[eé]|c[oó]mo|cu[aá]l|cu[aá]nt|d[oó]nde|por qu[eé]|para qu[eé])\b", re.I)
 MAX_LINEAS_CODIGO = 40
+MAX_PALABRAS_SEGUIDA = 12  # una pregunta más larga suele entenderse sola
+# Empieza como continuación de algo, sin contar "¿y tú?", que es charla
+CONTINUA = re.compile(r"^\W*(y|pero|entonces|ahora)\b(?!\W+(t[uú]|a ti|vos|usted)\b)", re.I)
+
+# "¿y de otros equipos?", "ahora del equipo 1540", "¿y en github?"
+CAMBIA_ORIGEN = re.compile(r"^\W*(?:(?:y|ahora)\W+)?(?:(?:el|la|los|las|uno?)\s+)?((?:en|del?)\b.*?)\W*$", re.I)
+
+# Palabras de una pregunta que no son su tema
+DE_PREGUNTA = re.compile(r"[¿?¡!.,]|\b(para qu[eé]|qu[eé]|c[oó]mo|cu[aá]l(es)?|cu[aá]nt[oa]s?|sirven?|es|"
+                         r"son|hago|hacer|uso|usar|implemento|programo|tiene|y|se|lo|la|I|P|D)\b")
 
 
 def cargar_buscador():
@@ -139,6 +149,7 @@ class Asistente:
         self.con_explicacion = self.explicador is not None
         self.lenguaje, self.historial = "java", []
         self.anterior, self.ejemplos, self.pregunta = [], [], ""
+        self.previa = ""  # última pregunta técnica, ya completa
 
     def orden(self, texto):
         partes = texto[1:].lower().split()
@@ -179,7 +190,26 @@ class Asistente:
                 return resultados, lenguaje
         return [], self.lenguaje
 
+    def completar(self, texto):
+        """Si la pregunta depende de la anterior, le añade el tema que le falta."""
+        origen = CAMBIA_ORIGEN.search(texto)
+        if self.previa and origen and PIDE_GITHUB.search(texto):
+            completa = f"código de {tema_de(DE_PREGUNTA.sub(" ", self.previa))} {origen[1]}"
+            print(f"(Entendido como: {completa})\n")
+            return completa
+        if not (self.previa and self.explicador) or len(texto.split()) > MAX_PALABRAS_SEGUIDA:
+            return texto
+        tecnica = CONTINUA.search(texto) or PIDE_CODIGO.search(texto)
+        if not tecnica and decidir(self.buscador, texto)[0] == "charla":
+            return texto
+        completa = self.explicador.completar(self.previa, texto)
+        if re.findall(r"[\w+]+", completa.lower()) == re.findall(r"[\w+]+", texto.lower()):
+            return texto
+        print(f"(Entendido como: {completa})\n")
+        return completa
+
     def responder(self, texto):
+        texto = self.completar(texto)
         pide_codigo = bool(PIDE_CODIGO.search(texto))
         en_github = self.github and (re.search(r"\bgithub\b", texto, re.I)
                                      or pide_codigo and PIDE_GITHUB.search(texto))
@@ -188,6 +218,7 @@ class Asistente:
                 if re.search(rf"(?<!\w){re.escape(nombre)}(?!\w)", texto.lower()):
                     self.lenguaje = nombre
         if en_github:
+            self.previa = texto
             return self.responder_con_github(texto)
 
         destino, resultados, _ = decidir(
@@ -200,6 +231,7 @@ class Asistente:
                 self.chat.responder(self.modelo, self.tokenizador, self.historial))
             print(f"Neurona: {self.historial[-1]}\n")
         elif destino == "documentos":
+            self.previa = texto
             self.responder_con_documentos(texto, resultados, pide_codigo)
         else:
             print("Neurona: No encontré nada fiable sobre eso en la documentación.\n")

@@ -554,3 +554,17 @@ Funcionamiento:
 
 Limitaciones: no tiene autenticación, así que cualquiera en la red puede usarla; las conversaciones viven en memoria y se pierden al cerrar el programa.
 
+### Opiniones (`opiniones.py`)
+
+`POST /opinion` recibe JSON `{"pregunta", "respuesta", "comentario"}` y llama a `opiniones.guardar`, que añade una línea a `salida/opiniones.jsonl`. `MAX_RESPUESTA` (20 000 caracteres) y `MAX_ARCHIVO` (20 MB) limitan el tamaño. Ejecutado como programa, muestra lo guardado.
+
+## Preguntas seguidas
+
+`Asistente.completar(texto)` se llama al principio de `responder` y devuelve la pregunta completa. `Asistente.previa` guarda la última pregunta técnica, ya completa.
+
+1. Si el texto solo cambia el origen del código (`CAMBIA_ORIGEN` y `PIDE_GITHUB`: "¿y de otros equipos?"), se construye "código de TEMA ORIGEN" sin usar el modelo.
+2. Si no hay pregunta previa, no hay explicador o el texto supera `MAX_PALABRAS_SEGUIDA` (12), no cambia.
+3. Si parece charla y no empieza como una continuación (`CONTINUA`) ni pide código, no cambia.
+4. En los demás casos, `Explicador.completar(anterior, pregunta)` pide a Gemma la pregunta completa (`INSTRUCCIONES_SEGUIDA`, `temperature=0`). Una pregunta que ya se entiende sola debe volver igual.
+
+`evaluar_seguidas.py` comprueba 24 casos.
