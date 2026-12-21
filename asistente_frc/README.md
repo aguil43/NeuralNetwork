@@ -10,6 +10,7 @@ python asistente_frc/descargar_modelo.py   # una vez: modelo para explicar (2.6 
 python asistente_frc/ejemplos.py           # una vez: código de GitHub (77 MB)
 python asistente_frc/asistente.py          # conversar en la terminal
 python asistente_frc/web.py                # o en el navegador: http://127.0.0.1:8001
+python asistente_frc/opiniones.py          # respuestas marcadas como "No me sirvió"
 ```
 
 Necesita también el chat entrenado de [`chat_transformer`](../chat_transformer/README.md). Sin el modelo de explicaciones también funciona, pero muestra solo el texto original.
@@ -144,7 +145,7 @@ Cuando existe traducción oficial de WPILib al español, se muestra esa versión
 
 `python asistente_frc/evaluar_seguidas.py` mide las preguntas seguidas con 27 casos: acierta 27 de 27. Parte de esos casos sirvieron para ajustarlo.
 
-`python asistente_frc/evaluar_explicaciones.py` redacta 12 explicaciones para revisarlas a mano. En la última revisión tardaron entre 5 y 32 segundos en un Intel Core i5-6500. En dos casos respondió que la documentación no lo decía.
+`python asistente_frc/evaluar_explicaciones.py` redacta 12 explicaciones para revisarlas a mano. En la última revisión tardaron entre 5 y 26 segundos en un Intel Core i5-6500. En un caso (la presión del sistema neumático) respondió que la documentación no lo decía.
 
 Durante el desarrollo cometió errores serios, como dar a un motor el torque de otro o interpretar mal una luz de fallo. Se corrigieron esos casos, pero pueden aparecer otros parecidos.
 

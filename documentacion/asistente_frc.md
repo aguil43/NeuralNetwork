@@ -18,6 +18,10 @@ Este módulo es un asistente de consola para FIRST Robotics Competition. Cada me
 | `asistente.py` | 331 | Bucle de consola y decisión del destino. | Sí: `python asistente_frc/asistente.py` |
 | `descargar_modelo.py` | 36 | Descarga el GGUF de Gemma (2,6 GB) y comprueba su SHA-256. | Sí (opcional) |
 | `evaluar_buscador.py` | 119 | Preguntas de prueba con la página correcta esperada. | Sí |
+| `evaluar_codigo.py` | 41 | Comprueba de qué página sale el código al pedir un ejemplo. | Sí |
+| `evaluar_seguidas.py` | 61 | Casos de preguntas seguidas con la pregunta completa esperada. | Sí |
+| `web.py` | 500 | Página web para la red privada. | Sí: `python asistente_frc/web.py` |
+| `opiniones.py` | 42 | Guarda y muestra las respuestas marcadas como "No me sirvió". | Sí |
 | `evaluar_explicaciones.py` | 32 | Imprime explicaciones de 12 preguntas para revisarlas a mano. | Sí |
 | `salida/` | - | Índices y vectores generados (ver la sección de datos). | - |
 
@@ -28,20 +32,25 @@ Este módulo es un asistente de consola para FIRST Robotics Competition. Cada me
 ```
 Asistente.responder(texto)
  |
+ |-- completar(texto): si depende de la pregunta anterior, Gemma la completa
+ |
  |-- ¿Menciona "github", o pide código y además menciona equipos, fabricantes, oficial, proyectos...?
  |     y existe el índice de GitHub -> responder_con_github(texto) -> BuscadorEjemplos.buscar -> ver -> explicar
  |
  |-- decidir(buscador, texto, cantidad)
  |     Buscador.buscar(texto, cantidad)
  |       1. codificar la pregunta con e5 ("query: ...")  -> similitud coseno con cada fragmento
- |       2. BM25 sobre ampliar(texto) (glosario español -> inglés)
- |       3. fusión RRF: 1/(20 + puesto semántico) + 0.5/(20 + puesto BM25)
- |       4. bono 1.3 a la introducción si la pregunta es una definición
- |       5. una sección por resultado; el último puesto puede ser un vecino de la misma página
+ |       2. BM25 sobre ampliar(texto) (expresiones y glosario español -> inglés)
+ |       3. BM25 solo sobre los títulos de sección
+ |       4. fusión RRF: 1/(20 + puesto semántico) + 0.5/(20 + puesto BM25) + 0.45/(20 + puesto título)
+ |       5. si nombra un producto: también busca sin el nombre y castiga otros productos (x0.3)
+ |       6. bono 1.3 a la introducción si la pregunta es una definición
+ |       7. una sección por resultado; el último puesto puede ser un vecino de la misma página
  |     reglas de destino (ver abajo)
  |
  |-- destino "charla"        -> chat.responder (mini-GPT)
  |-- destino "desconocido"   -> mensaje fijo
+ |-- pregunta de reglamento  -> remite al manual oficial (ver "Reglamento")
  |-- destino "documentos"    -> responder_con_documentos
  |        |-- si pide código y hay explicador: Buscador.buscar_codigo por lenguaje
  |        |-- si hay explicador:
@@ -52,6 +61,7 @@ Asistente.responder(texto)
  |        |-- si no:
  |        |      muestra el fragmento 0 completo y los demás resumidos
  |        |-- si pide código y hay índice de GitHub: listar_ejemplos
+ |        |-- si nombra Limelight: enlace a la búsqueda de su documentación web
  |        |-- enlace de búsqueda en Chief Delphi
 ```
 
@@ -100,7 +110,7 @@ Descarga solo de sitios que permiten su uso. El docstring indica la licencia y e
 | `bajar(url)` | `url` | `bytes` | Pedido con `User-Agent: proyecto-educativo-frc/1.0` y tiempo límite de 60 s. |
 | `bajar_paginas(carpeta, paginas)` | carpeta; dict `{nombre: url}` | `None` | Descarga cada página que no exista. Si hay error de red, imprime un aviso y sigue. Espera `PAUSA` entre pedidos. |
 | `descargar()` | ninguno | `None` | (1) ZIP de WPILib en `wpilib-2026.zip`. (2) REV: lee `sitemap.xml`, sigue los mapas y baja las páginas de `REV_SECCIONES` con extensión `.md`. El nombre de archivo cambia `/` por `__`. (3) Sitios Sphinx: lee la lista `docnames` de `searchindex.js`. (4) `bajar_pathplanner`: Markdown del repositorio, en un commit fijo. (5) `bajar_limelight`: `LimelightHelpers.java`, en un commit fijo. Cada fuente terminada deja un archivo `.completa` en su carpeta, así que añadir una no obliga a repetir las demás. |
-| `leer()` | ninguno | generador de `(fuente, dirección, formato, contenido)` | WPILib: entradas `.html` de `docs/` excepto `docs/contributing/`, `docs/legal/` y `docs/beta/`. REV: `.md`. Sphinx: `.html`. El orden es alfabético. |
+| `leer()` | ninguno | generador de `(fuente, dirección, formato, contenido)` | WPILib: entradas `.html` de `docs/` excepto `docs/contributing/`, `docs/legal/` y `docs/beta/`. REV y PathPlanner: `.md`. Sitios Sphinx: `.html`. Limelight: `LimelightHelpers.java`, formato `"java"`. El orden es alfabético. |
 
 Bloque principal: llama a `descargar()`.
 
@@ -178,15 +188,21 @@ Es la parte de búsqueda. Tiene dos ideas: búsqueda por significado con e5 y b�
 | `GLOSARIO` | dict español -> términos en inglés | Por ejemplo "engran" -> "gear gears gearbox ratio", "naranja" -> "orange". |
 | `LENGUAJES` | `{"java": ("java",), "python": ("python", "py"), "c++": ("c++", "cpp")}` | Prefijos con los que la documentación nombra cada lenguaje. |
 | `PIDE_CODIGO` | regex | Detecta "código", "ejemplo", "implementar", "sintaxis", "programar"... Excluye "código de luz/color/error/parpadeo". |
-| `RELLENO` | regex | Palabras de la pregunta que no dicen de qué tema se trata ("explica", "muéstrame", "código", etc.). |
+| `RELLENO` | regex | Palabras de la pregunta que no dicen de qué tema se trata ("explica", "muéstrame", "usar", "código", etc.). |
+| `EXPRESIONES` | dict regex -> inglés | Expresiones que no se traducen palabra por palabra: "límite de corriente" -> "stator supply current limits", "fin de carrera" -> "limit switch". |
+| `PRODUCTOS` | dict nombre -> regex | Productos que es fácil confundir (Talon FX y Kraken, Talon SRX, SPARK MAX, NEO, CANcoder, Pigeon, Limelight, PathPlanner...). |
+| `DE_CTRE`, `DE_REV` | conjuntos | Productos de cada marca, para no mezclar su documentación. |
+| `PESO_TITULO` | `0.45` | Peso del BM25 de títulos en la fusión. Se eligió probando 0, 0.3, 0.45 y 0.6 con `evaluar_buscador.py`. |
 
 ### Funciones y clases
 
 | Elemento | Parámetros | Devuelve | Descripción |
 |---|---|---|---|
 | `palabras(texto)` | `str` | `list[str]` | Palabras en minúscula. Además separa identificadores: `PIDController` da `pidcontroller`, `pid` y `controller`. |
-| `ampliar(consulta)` | `str` | `str` | Quita acentos. Por cada palabra con entrada en `GLOSARIO`, añade los términos en inglés. Las claves cortas (4 letras o menos) exigen palabra exacta o plural; "red" no coincide con "reducir". |
+| `ampliar(consulta)` | `str` | `str` | Quita acentos. Traduce `EXPRESIONES`. Por cada palabra con entrada en `GLOSARIO`, añade los términos en inglés. Las claves cortas (4 letras o menos) exigen palabra exacta o plural; "red" no coincide con "reducir". |
 | `texto_indexable(f)` | fragmento | `str` | `ruta + "\n" + texto`. |
+| `productos(texto)` | `str` | `set` | Claves de `PRODUCTOS` que aparecen en el texto. |
+| `es_de_otro(f, pedidos)` | fragmento; productos de la pregunta | `bool` | El fragmento no menciona ningún producto pedido y, o bien su título nombra otro producto, o bien es de la otra marca (REV frente a CTRE). |
 | `frases_de_charla()` | ninguno | `list[str]` | Frases de ejemplo de `chat_transformer/conversaciones.txt`, tres veces cada una, con los huecos rellenados con semilla 0. Importa `preparar_datos` desde `chat_transformer`. |
 | `codigo_en(f, lenguaje)` | fragmento; clave de `LENGUAJES` | `list[str]` | Bloques de código del fragmento cuyo nombre empieza con un prefijo del lenguaje. |
 
@@ -211,7 +227,7 @@ Es la parte de búsqueda. Tiene dos ideas: búsqueda por significado con e5 y b�
 |---|---|---|---|
 | `__init__()` | ninguno | - | Carga fragmentos, vectores y el codificador. Si falta un índice, termina con `sys.exit`. Marca la "introducción" de cada fragmento (los que no tienen `" > "` en la ruta). |
 | `puntuar(pregunta)` | `str` | `(puntos, vector, parecido, por_palabras)` | `parecido` = coseno con cada fragmento. `puntos` = `1/(20 + puesto semántico)` + `0.5/(20 + puesto BM25)` si BM25 > 0. BM25 se calcula sobre `ampliar(pregunta)`. Se suma `PESO_TITULO/(20 + puesto)` de un BM25 solo con los títulos (`ruta`). Si la pregunta nombra un producto (`PRODUCTOS`), el parecido se promedia con el de la pregunta sin ese nombre, y los fragmentos de otro producto o marca (`es_de_otro`) se multiplican por 0.3. |
-| `buscar(pregunta, cantidad=3)` | `str`; cantidad | `(elegidos, max_parecido, max_charla)` | Ordena por `puntos` y no repite una sección (`url + ruta`). Cada resultado es el fragmento con un campo extra `parecido` (similitud coseno). Para definiciones ("qué es", "para qué sirve") multiplica la introducción por 1.3. Si `cantidad > 3`, el último puesto se reemplaza por el fragmento de mayor BM25 de otra sección de las mismas páginas, si existe. |
+| `buscar(pregunta, cantidad=3)` | `str`; cantidad | `(elegidos, max_parecido, max_charla)` | Ordena por `puntos` y no repite una sección (`url + ruta`). Cada resultado es el fragmento con un campo extra `parecido` (similitud coseno). Para definiciones ("qué es", "para qué sirve") multiplica la introducción por 1.3. Si `cantidad > 3`, el último puesto se reemplaza por el fragmento de mayor BM25 de otra sección de las mismas páginas, si existe. En preguntas "¿cómo...?" prefiere un vecino con código, ordenado por puntos. Excluye vecinos de otro producto. |
 | `buscar_codigo(pregunta, lenguaje, cantidad=4)` | `str`; clave de `LENGUAJES`; máximo de ejemplos | `list[dict]` o `[]` | Toma las páginas de los 12 fragmentos más relevantes para el tema y elige la que tenga más puntaje en su mejor sección y en la media de sus 3 mejores ejemplos. De esa página toma hasta `cantidad` fragmentos con código en el lenguaje, en su orden. Añade al final el fragmento más relevante para "qué es <tema>" si su sección no está ya. Devuelve `[]` si ninguna página tiene código en ese lenguaje. |
 
 ---
@@ -228,7 +244,8 @@ Pide a un modelo local que resuma los fragmentos en español. Tiene dos comproba
 | `FRAGMENTOS_A_EXPLICAR` | `5` | Fragmentos que se pasan al modelo cuando las explicaciones están activas. |
 | `PALABRAS_POR_FRAGMENTO` | `220` | Palabras por fragmento; el corte es por líneas completas (`recortar`). |
 | `MAX_TOKENS` | `800` | Límite de tokens de salida. |
-| `INSTRUCCIONES` | texto | Reglas: usar solo los fragmentos, citar `[n]`, sin LaTeX, máximo 150 palabras, frase exacta cuando no hay respuesta. |
+| `INSTRUCCIONES` | texto | Reglas: usar solo los fragmentos, citar `[n]`, sin LaTeX, máximo 150 palabras. Si responden en parte, explicar lo que dicen y aclarar qué falta; si no dicen nada, frase exacta. |
+| `INSTRUCCIONES_SEGUIDA` | texto | Para completar preguntas seguidas, con cinco ejemplos. |
 | `INSTRUCCIONES_CODIGO` | texto | Se añade si hay ejemplos de código: no repetir el código, explicar cada ejemplo en orden. |
 | `INSTRUCCIONES_PROYECTO` | texto | Para un ejemplo de GitHub: una frase, 3 a 5 puntos, máximo 130 palabras. No recitar constantes. |
 | `COLORES` | dict español -> inglés | Colores de FRC para la comprobación de respaldo. |
@@ -240,19 +257,20 @@ Pide a un modelo local que resuma los fragmentos en español. Tiene dos comproba
 | `recortar(texto, palabras)` | `str`; número | `str` | Corta por líneas completas al llegar al límite de palabras. |
 | `texto_fuente(f, lenguaje=None)` | fragmento; prefijo de lenguaje | `str` | Usa `espanol` si existe, o `texto`. Añade hasta 12 líneas del primer bloque de código del lenguaje. |
 | `encargo_de_codigo(fragmentos, lenguaje)` | fragmentos; tupla de prefijos | `str` | Pide un párrafo por cada fragmento con código, para que el modelo no se quede en el primero. |
-| `construir_mensajes(pregunta, fragmentos, lenguaje=None, con_codigo=False)` | pregunta; fragmentos; lenguaje; bandera | `list[dict]` (formato de chat) | Si el primer fragmento tiene `proyecto`, usa `INSTRUCCIONES_PROYECTO` con el primer bloque de código. Si no, `INSTRUCCIONES` (+ `INSTRUCCIONES_CODIGO` si `con_codigo`) y los fragmentos numerados `[1]`, `[2]`... |
+| `construir_mensajes(pregunta, fragmentos, lenguaje=None, con_codigo=False)` | pregunta; fragmentos; lenguaje; bandera | `list[dict]` (formato de chat) | Si el primer fragmento tiene `proyecto`, usa `INSTRUCCIONES_PROYECTO` con el primer bloque de código. Si no, `INSTRUCCIONES` (+ `INSTRUCCIONES_CODIGO` si `con_codigo`) y los fragmentos numerados `[1]`, `[2]`... Si la pregunta nombra Kraken, Falcon o Talon FX, recuerda al modelo que esos motores llevan un Talon FX y que Phoenix 6 vale para todos. |
 | `colores(texto)` | `str` | `set` de `(palabra, inglés)` | Colores en español del texto, por raíz y terminación. |
 | `filas_originales(explicacion, pregunta, fragmentos, maximo=8)` | explicación; pregunta; fragmentos | lista de `(índice, ruta, fila)` | Filas de tablas (con `" | "`) que comparten palabras con la pregunta (peso 3 si están en la primera celda), con números de la explicación (peso 2) o con palabras de la pregunta (peso 1). Devuelve las que suman 2 o más, hasta `maximo`. Las copia sin cambios. |
 | `numeros(texto)` | `str` | `set` de `str` | Números. Convierte la coma decimal en punto. |
 | `nombres_de_codigo(texto)` | `str` | `set` de `str` | Identificadores en camelCase o PascalCase. |
-| `sin_respaldo(explicacion, pregunta, fragmentos)` | explicación; pregunta; fragmentos | `list[str]` | Por cada frase, toma los fragmentos que cita y busca sus números, colores y nombres de código. Si una frase no cita nada, compara con todos los fragmentos. Devuelve los datos que no aparecen en la fuente citada, sin repetidos. |
+| `sin_respaldo(explicacion, pregunta, fragmentos)` | explicación; pregunta; fragmentos | `list[str]` | Divide cada párrafo en frases y toma los fragmentos que cita cada una; una frase sin cita usa la siguiente cita del párrafo o, si no hay, la anterior. Busca sus números, colores y nombres de código en esos fragmentos. Sin ninguna cita en el párrafo, compara con todos. Devuelve los datos que no aparecen en la fuente citada, sin repetidos. |
 
 #### class Explicador
 
 | Método | Parámetros | Devuelve | Descripción |
 |---|---|---|---|
 | `__init__()` | ninguno | - | Carga el GGUF con `llama_cpp.Llama(ARCHIVO_MODELO, n_ctx=6144, n_threads=4, verbose=False)`. |
-| `__call__(pregunta, fragmentos, lenguaje=None, con_codigo=False)` | igual que `construir_mensajes` | generador de `str` | `create_chat_completion` con `temperature=0.2`, `top_p=0.9`, `max_tokens=800`, `stream=True`. Si termina por longitud, añade un aviso de respuesta recortada. |
+| `__call__(pregunta, fragmentos, lenguaje=None, con_codigo=False)` | igual que `construir_mensajes` | generador de `str` | `create_chat_completion` con `temperature=0.2`, `top_p=0.9`, `max_tokens=800`, `stream=True`. Quita los signos `$` que a veces escribe. Si termina por longitud, añade un aviso de respuesta recortada. |
+| `completar(anterior, pregunta)` | dos `str` | `str` | Completa una pregunta seguida con `INSTRUCCIONES_SEGUIDA` y `temperature=0`. Ante una respuesta rara, devuelve la pregunta original. |
 
 ---
 
@@ -340,6 +358,9 @@ Es el punto de entrada. Une todo el flujo anterior.
 | `MINIMO_TECNICO` | `0.79` | Similitud mínima si la pregunta usa términos técnicos. |
 | `PREGUNTA` | regex | Detecta preguntas por signo "?" o palabras como "qué", "cómo", "cuál". |
 | `MAX_LINEAS_CODIGO` | `40` | Líneas de código que muestra `mostrar_codigo`. |
+| `COLOR` | regex | Colores; solos no hacen técnica una pregunta ("lavar una camisa blanca"). |
+| `REGLAMENTO` | regex | Preguntas de reglamento: peso o medidas máximas del robot, "reglas del juego", "es legal", penalizaciones. |
+| `CONTINUA`, `ALUDE`, `CAMBIA_ORIGEN` | regex | Señales de pregunta seguida: "¿y...?", "lo", "eso", "¿y de otros equipos?". |
 
 El código no explica cómo se eligieron los umbrales.
 
@@ -401,7 +422,8 @@ Sin funciones. Tiene tres listas:
 | Lista | Cantidad | Uso |
 |---|---|---|
 | `PREGUNTAS` | 30 | Preguntas de ajuste. Se usaron para ajustar el buscador. |
-| `NUEVAS` | 16 | Preguntas escritas después del ajuste. Dan una medida más honesta. |
+| `NUEVAS` | 16 | Escritas después del primer ajuste; dieron 12/16 la primera vez. Después también se usaron para ajustar. |
+| `PRODUCTOS` | 16 | Phoenix 6, PathPlanner y Limelight. También se usaron para ajustar. |
 | `FUERA` | 10 | Preguntas fuera de tema. Deben ir a `desconocido` o a `charla`. |
 | `CHARLA` | 10 | Mensajes de charla. Deben ir a `charla`. |
 
@@ -423,7 +445,7 @@ Imprime los fallos con las direcciones que encontró.
 | Fuera de tema (10) | - | - | 10/10 reconocidas |
 | Charla (10) | - | - | 10/10 reconocidas |
 
-El archivo no contiene fecha ni commit. Según `ls -lh`, se modificó el 17 de diciembre.
+El archivo no contiene fecha ni commit. Se regeneró el 19 de diciembre de 2026, con el commit `a70144b`.
 
 ---
 
@@ -431,7 +453,7 @@ El archivo no contiene fecha ni commit. Según `ls -lh`, se modificó el 17 de d
 
 Sin funciones. Lista `PREGUNTAS` con 12 preguntas. Para cada una, llama a `decidir` con `FRAGMENTOS_A_EXPLICAR`, genera la explicación completa, la imprime con el tiempo de respuesta, las fuentes, las filas de tabla originales y el aviso de `sin_respaldo`. Sirve para revisar a mano. No calcula ninguna métrica.
 
-`salida/explicaciones.txt` (13 KB) probablemente guarda una ejecución de este script. El código no lo escribe. No se revisó su contenido en esta documentación.
+`salida/explicaciones.txt` guarda la última ejecución (redirigida a mano, el código no lo escribe). En ella, "¿a qué presión debe trabajar el sistema neumático?" respondió que la documentación no lo dice.
 
 ---
 
@@ -441,7 +463,9 @@ Sin funciones. Lista `PREGUNTAS` con 12 preguntas. Para cada una, llama a `decid
 |---|---|---|---|
 | `datos/frc/wpilib-2026.zip` | `fuentes.py` | `fuentes.leer` | ZIP con HTML de WPILib |
 | `datos/frc/REV Robotics/*.md` | `fuentes.py` | `fuentes.leer` | Markdown |
-| `datos/frc/Game Manual 0/`, `datos/frc/PhotonVision/` | `fuentes.py` | `fuentes.leer` | HTML |
+| `datos/frc/Game Manual 0/`, `datos/frc/PhotonVision/`, `datos/frc/CTR Electronics (CC BY-NC-ND)/` | `fuentes.py` | `fuentes.leer` | HTML |
+| `datos/frc/PathPlanner/` | `fuentes.bajar_pathplanner` | `fuentes.leer` | Markdown |
+| `datos/frc/Limelight/` | `fuentes.bajar_limelight` | `fuentes.leer` | Java |
 | `datos/frc/traducciones.tar.gz` | `indexar.leer_traducciones` | `indexar.leer_traducciones` | `.po` |
 | `datos/frc/github/<repo>/` | `ejemplos.descargar` | `ejemplos.leer_proyectos` | Repositorios git |
 | `datos/modelos/*.gguf` | `descargar_modelo.py` | `explicador.py` | GGUF |
@@ -451,8 +475,9 @@ Sin funciones. Lista `PREGUNTAS` con 12 preguntas. Para cada una, llama a `decid
 | `salida/ejemplos.json` (6,2 MB) | `ejemplos.py` | `ejemplos.py` | Lista de archivos (JSON) |
 | `salida/vectores_ejemplos.npy` (2,2 MB) | `ejemplos.py` | `ejemplos.py` | Matriz (K, d) |
 | `salida/evaluacion.txt` | (no lo escribe el código) | - | Salida de `evaluar_buscador.py` |
-| `salida/limite.txt` | (no lo escribe el código) | ningún script | Contiene una fecha; su propósito no está claro |
-| `salida/explicaciones.txt` | (no lo escribe el código) | - | Probablemente salida de `evaluar_explicaciones.py` |
+| `salida/explicaciones.txt`, `seguidas.txt`, `codigo.txt` | (redirigidos a mano) | - | Salidas de `evaluar_explicaciones.py`, `evaluar_seguidas.py` y `evaluar_codigo.py` |
+| `salida/opiniones.jsonl` | `opiniones.guardar` | `opiniones.py` | Una opinión por línea (JSON) |
+| `salida/web.log` | (redirigido a mano) | - | Mensajes de `web.py` |
 
 Los tamaños son los que muestra `ls -lh`. No se abrieron los archivos JSON ni NPY.
 
@@ -528,7 +553,6 @@ Módulos del proyecto:
 - `enlace_github` y `enlace_foro` abren búsquedas en la web. No se comprueba que la página siga existiendo.
 - Las respuestas de charla usan el mismo modelo que `chat_transformer`, con sus limitaciones.
 - Este asistente no tiene pruebas automáticas. `evaluar_*.py` no falla si la métrica baja.
-- `salida/limite.txt` no lo lee ningún script. No se sabe qué guarda.
 
 ## Página web (`web.py`)
 

@@ -34,7 +34,7 @@ Contiene un mini-GPT (`MiniGPT`, 4 bloques, dimensión 256) que predice el sigui
 
 ### asistente_frc
 
-Responde preguntas sobre FIRST Robotics Competition. Decide si una pregunta es de documentación, de charla o desconocida. Para la documentación combina búsqueda por significado (`intfloat/multilingual-e5-small`) con BM25 y RRF. Opcionalmente, explica los fragmentos en español con Gemma 4 E2B y busca ejemplos de código en proyectos de GitHub con licencia permisiva.
+Responde preguntas sobre FIRST Robotics Competition. Decide si una pregunta es de documentación, de charla o desconocida. Para la documentación combina búsqueda por significado (`intfloat/multilingual-e5-small`) con BM25 y RRF. Opcionalmente, explica los fragmentos en español con Gemma 4 E2B y busca ejemplos de código en proyectos de GitHub con licencia permisiva. Usa documentación de WPILib, REV, Game Manual 0, PhotonVision, CTRE (Phoenix 6), PathPlanner y LimelightHelpers. `web.py` lo sirve como página para la red privada.
 
 ## Relaciones entre módulos
 
@@ -64,6 +64,7 @@ flowchart LR
         EXP[explicador.py]
         EJE[ejemplos.py]
         ASI[asistente.py]
+        WEB[web.py]
     end
 
     DIG -- "digitos_pesos.npz" --> D
@@ -78,6 +79,7 @@ flowchart LR
     PD -- "leer_conversaciones()" --> BUS
     IDX --> BUS
     BUS --> ASI
+    ASI --> WEB
     EXP --> ASI
     EJE --> ASI
     CHAT -- "cargar(), responder()" --> ASI
