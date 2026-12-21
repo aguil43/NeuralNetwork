@@ -78,6 +78,12 @@ Los dos primeros porcentajes no son directamente comparables, porque usan conjun
 
 Los subtítulos proceden de películas y series. Revisa sus condiciones de uso antes de redistribuirlos, o de publicar un modelo entrenado con ellos.
 
+## Licencia
+
+El código y la documentación de este repositorio se publican con la [licencia MIT](LICENSE).
+
+Esa licencia no cubre lo que descargan los programas: conjuntos de datos, documentación de FRC, proyectos de GitHub y modelos ya entrenados. Cada uno conserva la suya (ver "Datos y créditos" y [las fuentes del asistente](asistente_frc/README.md#fuentes)). En particular, la documentación de CTRE no permite uso comercial ni publicar adaptaciones, así que no publiques el índice del asistente (`asistente_frc/salida/`) ni lo ofrezcas en internet.
+
 ## Declaración de uso de IA
 
 Este proyecto se desarrolló con ayuda de inteligencia artificial generativa.
