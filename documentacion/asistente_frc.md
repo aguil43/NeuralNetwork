@@ -20,8 +20,8 @@ Este módulo es un asistente de consola para FIRST Robotics Competition. Cada me
 | `evaluar_buscador.py` | 119 | Preguntas de prueba con la página correcta esperada. | Sí |
 | `evaluar_codigo.py` | 41 | Comprueba de qué página sale el código al pedir un ejemplo. | Sí |
 | `evaluar_seguidas.py` | 61 | Casos de preguntas seguidas con la pregunta completa esperada. | Sí |
-| `web.py` | 500 | Página web para la red privada. | Sí: `python asistente_frc/web.py` |
-| `opiniones.py` | 42 | Guarda y muestra las respuestas marcadas como "No me sirvió". | Sí |
+| `web.py` | 784 | Página web para la red privada. | Sí: `python asistente_frc/web.py` |
+| `opiniones.py` | 73 | Guarda y muestra las respuestas marcadas como "No me sirvió". | Sí |
 | `evaluar_explicaciones.py` | 32 | Imprime explicaciones de 12 preguntas para revisarlas a mano. | Sí |
 | `salida/` | - | Índices y vectores generados (ver la sección de datos). | - |
 
@@ -577,13 +577,16 @@ Funcionamiento:
 - `POST /preguntar` recibe JSON `{"sesion": 32 hexadecimales, "texto": ...}`. Si el texto empieza con `/` llama a `Asistente.orden`; si no, a `Asistente.responder`.
 - La respuesta es texto plano enviado por partes: `contextlib.redirect_stdout` manda lo que el asistente imprime a `Flujo`, que lo escribe en la conexión al instante.
 - El cerrojo `Servidor.turno` atiende una pregunta a la vez; quien espera recibe "Esperando turno". Si el navegador cierra la conexión, la generación se detiene (`BrokenPipeError`).
-- La página guarda el identificador de sesión en `sessionStorage`, convierte las líneas con 4 espacios de sangría en bloques de código, enlaza las direcciones y crea botones para `/ver N` y `/original`. Todo el texto recibido se inserta como texto, nunca como HTML.
+- La página guarda el identificador de sesión en `sessionStorage`. `dibujar` convierte la salida de texto del asistente en elementos: las líneas con 4 espacios de sangría en bloques de código con botón de copiar (con `execCommand` como alternativa, porque sin HTTPS no existe `navigator.clipboard`), la sección "Fuentes" en tarjetas con enlace, la lista de GitHub en tarjetas que envían `/ver N`, y las filas de "Datos copiados del original" en celdas. Todo el texto recibido se inserta como texto (`el`, `textContent`), nunca como HTML; solo los iconos SVG, fijos en la página, usan `innerHTML`.
+- No carga nada de internet (ni fuentes ni bibliotecas). Los iconos son de Feather (MIT).
 
 Limitaciones: no tiene autenticación, así que cualquiera en la red puede usarla; las conversaciones viven en memoria y se pierden al cerrar el programa.
 
 ### Opiniones (`opiniones.py`)
 
-`POST /opinion` recibe JSON `{"pregunta", "respuesta", "comentario"}` y llama a `opiniones.guardar`, que añade una línea a `salida/opiniones.jsonl`. `MAX_RESPUESTA` (20 000 caracteres) y `MAX_ARCHIVO` (20 MB) limitan el tamaño. Ejecutado como programa, muestra lo guardado.
+`POST /opinion` recibe JSON `{"valor", "pregunta", "respuesta", "motivo", "comentario"}`. `valor` es `util`, `no_util` o `sugerencia` (`opiniones.VALORES`); `motivo`, vacío o uno de `opiniones.MOTIVOS`, que debe coincidir con `MOTIVOS` de la página. Una sugerencia exige comentario; las otras, pregunta. Si algo no cumple, responde 400.
+
+`opiniones.guardar` añade una línea a `salida/opiniones.jsonl`; de una respuesta útil no guarda el texto. `MAX_RESPUESTA` (20 000 caracteres) y `MAX_ARCHIVO` (20 MB) limitan el tamaño. `leer()` acepta también las líneas antiguas, sin `valor`. Ejecutado como programa, muestra las respuestas malas y las sugerencias (con `--todas`, también las útiles) y un resumen con el porcentaje de útiles y los motivos más frecuentes.
 
 ## Preguntas seguidas
 

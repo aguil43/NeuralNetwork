@@ -46,11 +46,23 @@ El buscador combina dos métodos:
 `web.py` abre el mismo asistente en el navegador, en el puerto 8001 (o el que indiques: `python asistente_frc/web.py 8080`). Al arrancar muestra dos direcciones: una para esta computadora y otra para el resto de la red privada, para que lo use todo el equipo.
 
 - Cada navegador tiene su propia conversación. "Nueva conversación" la reinicia.
-- Arriba se elige el lenguaje del código y si se explica en español. Los ejemplos de GitHub y el texto original tienen botones.
+- Arriba se elige el lenguaje del código y si se explica en español. Las fuentes aparecen como tarjetas con enlace, el código tiene un botón para copiarlo y los ejemplos de GitHub se abren con un clic.
+- Se adapta al modo claro u oscuro del dispositivo y funciona en el celular. No usa recursos de internet: todo se sirve desde esta computadora.
 - La respuesta aparece mientras se escribe. Como todo corre en la CPU, se responde a una persona a la vez; las demás ven "Esperando turno".
 - No tiene contraseña: cualquiera en la misma red puede usarla. No la abras a internet.
 
-- El botón "No me sirvió" guarda la pregunta, la respuesta y un comentario opcional en `salida/opiniones.jsonl`, en esta computadora y sin decir quién preguntó. Para revisarlas: `python asistente_frc/opiniones.py`.
+### Opiniones
+
+Debajo de cada respuesta aparece "¿Te sirvió?" con dos botones. "Sí" guarda solo la pregunta. "No" pide elegir un motivo (datos incorrectos, no respondió lo que pregunté, fuentes equivocadas, incompleta, el código no sirve u otro) y un comentario opcional. El botón "Sugerencias" de la cabecera recoge ideas sobre el asistente en general.
+
+Todo se guarda en `salida/opiniones.jsonl`, en esta computadora y sin decir quién escribió. Para revisarlo:
+
+```bash
+python asistente_frc/opiniones.py           # resumen, respuestas malas y sugerencias
+python asistente_frc/opiniones.py --todas   # también las respuestas útiles
+```
+
+El resumen da el porcentaje de respuestas útiles y los motivos más frecuentes: sirve para decidir qué corregir primero.
 
 ### Preguntas seguidas
 

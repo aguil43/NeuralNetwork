@@ -103,11 +103,17 @@ class Servidor(BaseHTTPRequestHandler):
             if not 0 < largo <= 5 * opiniones.MAX_RESPUESTA:
                 raise ValueError
             datos = json.loads(self.rfile.read(largo))
-            pregunta, respuesta = str(datos["pregunta"]), str(datos["respuesta"])
-            comentario = str(datos.get("comentario", ""))
+            valor = str(datos.get("valor", "no_util"))
+            motivo = str(datos.get("motivo", ""))
+            pregunta, respuesta = str(datos.get("pregunta", "")), str(datos.get("respuesta", ""))
+            comentario = str(datos.get("comentario", "")).strip()
+            if (valor not in opiniones.VALORES or (motivo and motivo not in opiniones.MOTIVOS)
+                    or (valor == "sugerencia" and not comentario)
+                    or (valor != "sugerencia" and not pregunta)):
+                raise ValueError
         except (ValueError, KeyError, TypeError, AttributeError):
             return self.responder_simple(400, "text/plain; charset=utf-8", "Petición no válida")
-        guardada = opiniones.guardar(pregunta, respuesta, comentario)
+        guardada = opiniones.guardar(pregunta, respuesta, comentario, valor, motivo)
         self.responder_simple(200 if guardada else 507, "text/plain; charset=utf-8",
                               "Guardada" if guardada else "Sin espacio")
 
@@ -155,100 +161,229 @@ PAGINA = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>Asistente FRC</title>
 <style>
   :root {
-    --fondo: #f4f5f7; --panel: #ffffff; --texto: #1d2129; --suave: #5f6b7a;
-    --borde: #dde1e6; --acento: #0b5cad; --tu: #0b5cad; --codigo: #f6f8fa; --aviso: #8a5a00;
+    --fondo: #f5f6f8; --panel: #ffffff; --panel-2: #f0f2f5; --texto: #161a20; --suave: #5d6876;
+    --borde: #e1e5ea; --acento: #2563eb; --acento-2: #7c3aed; --sobre-acento: #ffffff;
+    --codigo: #0f172a; --codigo-texto: #e2e8f0; --aviso-fondo: #fff7e6; --aviso: #8a5300;
+    --exito: #15803d; --sombra: 0 1px 2px rgba(16, 24, 40, .06), 0 4px 16px rgba(16, 24, 40, .06);
+    --radio: 14px;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --fondo: #15181d; --panel: #1e2228; --texto: #e6e8eb; --suave: #9aa4b1;
-      --borde: #323842; --acento: #6aa9f0; --tu: #2f6db3; --codigo: #262b33; --aviso: #e0b050;
+      --fondo: #0d1117; --panel: #161b22; --panel-2: #1f2630; --texto: #e6edf3; --suave: #9aa6b2;
+      --borde: #2a323d; --acento: #5b8cff; --acento-2: #a78bfa; --codigo: #0a0d12;
+      --codigo-texto: #e2e8f0; --aviso-fondo: #2b2110; --aviso: #f0c060; --exito: #4ade80;
+      --sombra: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 16px rgba(0, 0, 0, .25);
     }
   }
   * { box-sizing: border-box; }
   body {
     margin: 0; height: 100dvh; display: flex; flex-direction: column;
     background: var(--fondo); color: var(--texto);
-    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font: 15.5px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   }
+  svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2;
+        stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+  button, select, input, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  button:disabled { opacity: .45; cursor: default; }
+  :focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
+
+  /* Cabecera */
   header {
-    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
-    padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--borde);
+    display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 10px 20px;
+    background: color-mix(in srgb, var(--panel) 85%, transparent); backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--borde); position: relative; z-index: 2;
   }
-  header h1 { font-size: 17px; margin: 0 auto 0 0; }
-  header label { font-size: 14px; color: var(--suave); display: flex; align-items: center; gap: 6px; }
-  select, button {
-    font: inherit; font-size: 14px; color: var(--texto); background: var(--panel);
-    border: 1px solid var(--borde); border-radius: 6px; padding: 5px 10px; cursor: pointer;
+  .marca { display: flex; align-items: center; gap: 10px; margin-right: auto; }
+  .logo {
+    width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center;
+    background: linear-gradient(135deg, var(--acento), var(--acento-2)); color: #fff;
+    font-weight: 800; font-size: 13px; letter-spacing: .5px;
   }
-  button:hover:not(:disabled) { border-color: var(--acento); }
-  button:disabled { opacity: .5; cursor: default; }
-  button:focus-visible, select:focus-visible, textarea:focus-visible {
-    outline: 2px solid var(--acento); outline-offset: 2px;
+  .marca h1 { font-size: 16px; margin: 0; line-height: 1.2; }
+  .marca small { color: var(--suave); font-size: 12.5px; }
+  .ajustes { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .segmentado {
+    display: inline-flex; background: var(--panel-2); border: 1px solid var(--borde);
+    border-radius: 999px; padding: 3px;
   }
-  main { flex: 1; overflow-y: auto; padding: 16px; }
-  .chat { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
-  .mensaje { padding: 10px 14px; border-radius: 10px; overflow-wrap: anywhere; }
-  .tu {
-    align-self: flex-end; max-width: 80%; background: var(--tu); color: #fff;
-    white-space: pre-wrap;
+  .segmentado button {
+    border: 0; background: none; padding: 4px 12px; border-radius: 999px; font-size: 13px; color: var(--suave);
   }
-  .neurona { align-self: stretch; background: var(--panel); border: 1px solid var(--borde); }
-  .neurona p { margin: 0 0 6px; white-space: pre-wrap; }
-  .neurona p:last-child { margin-bottom: 0; }
-  .neurona .titulo { font-weight: 600; margin-top: 10px; }
-  .neurona .aviso { color: var(--aviso); }
-  .neurona .tenue { color: var(--suave); font-size: 14px; }
-  .neurona a { color: var(--acento); }
-  pre {
-    margin: 4px 0 10px; padding: 10px 12px; background: var(--codigo);
-    border: 1px solid var(--borde); border-radius: 6px; overflow-x: auto;
-    font: 13px/1.45 ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
+  .segmentado button[aria-pressed="true"] { background: var(--panel); color: var(--texto); box-shadow: var(--sombra); font-weight: 600; }
+  .interruptor { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--suave); cursor: pointer; }
+  .interruptor input { appearance: none; width: 34px; height: 20px; border-radius: 999px; margin: 0;
+    background: var(--borde); position: relative; cursor: pointer; transition: background .2s; }
+  .interruptor input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+    border-radius: 50%; background: #fff; transition: transform .2s; box-shadow: 0 1px 2px rgba(0,0,0,.3); }
+  .interruptor input:checked { background: var(--acento); }
+  .interruptor input:checked::after { transform: translateX(14px); }
+  .boton {
+    display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; font-size: 13.5px;
+    background: var(--panel); border: 1px solid var(--borde); border-radius: 10px; transition: border-color .15s, background .15s;
   }
-  .acciones { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
-  .escribiendo::after { content: "▍"; animation: parpadeo 1s steps(1) infinite; color: var(--suave); }
+  .boton:hover:not(:disabled) { border-color: var(--acento); }
+  .boton.primario { background: var(--acento); border-color: var(--acento); color: var(--sobre-acento); }
+
+  /* Conversación */
+  main { flex: 1; overflow-y: auto; padding: 24px 16px 8px; scroll-behavior: smooth; }
+  .chat { max-width: 840px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+  .fila { display: flex; gap: 12px; animation: aparecer .25s ease-out; }
+  @keyframes aparecer { from { opacity: 0; transform: translateY(6px); } }
+  .fila.tu { justify-content: flex-end; }
+  .tu .mensaje {
+    max-width: 78%; padding: 10px 16px; border-radius: 18px 18px 4px 18px; white-space: pre-wrap;
+    background: linear-gradient(135deg, var(--acento), color-mix(in srgb, var(--acento) 70%, var(--acento-2)));
+    color: var(--sobre-acento); overflow-wrap: anywhere; box-shadow: var(--sombra);
+  }
+  .avatar {
+    width: 32px; height: 32px; border-radius: 10px; flex-shrink: 0; display: grid; place-items: center;
+    background: linear-gradient(135deg, var(--acento), var(--acento-2)); color: #fff; font-weight: 700; font-size: 14px;
+  }
+  .neurona .mensaje {
+    flex: 1; min-width: 0; padding: 14px 18px; background: var(--panel); border: 1px solid var(--borde);
+    border-radius: 4px var(--radio) var(--radio) var(--radio); box-shadow: var(--sombra); overflow-wrap: anywhere;
+  }
+  .mensaje p { margin: 0 0 8px; white-space: pre-wrap; }
+  .mensaje > :last-child { margin-bottom: 0; }
+  .mensaje a { color: var(--acento); text-underline-offset: 2px; }
+  .seccion { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+    color: var(--suave); margin: 16px 0 8px !important; }
+  .aviso { background: var(--aviso-fondo); color: var(--aviso); padding: 8px 12px; border-radius: 10px; font-size: 14px; }
+  .tenue { color: var(--suave); font-size: 13.5px; }
+  .chip { display: inline-block; background: var(--panel-2); color: var(--suave); font-size: 13px;
+    padding: 3px 10px; border-radius: 999px; margin-bottom: 10px !important; }
+  .escribiendo::after { content: ""; display: inline-block; width: 8px; height: 1em; margin-left: 2px;
+    vertical-align: -2px; background: var(--acento); border-radius: 2px; animation: parpadeo 1s steps(1) infinite; }
   @keyframes parpadeo { 50% { opacity: 0; } }
-  .bienvenida { color: var(--suave); text-align: center; margin: 24px auto; max-width: 560px; }
-  .bienvenida .ejemplos { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 12px; }
-  footer { background: var(--panel); border-top: 1px solid var(--borde); padding: 10px 16px; }
-  #formulario { max-width: 860px; margin: 0 auto; display: flex; gap: 8px; }
-  .opinion { display: flex; gap: 8px; margin-top: 8px; }
-  .opinion input {
-    flex: 1; min-width: 0; font: inherit; font-size: 14px; color: var(--texto);
-    background: var(--fondo); border: 1px solid var(--borde); border-radius: 6px; padding: 5px 10px;
+  .pensando { display: inline-flex; gap: 4px; padding: 4px 0; }
+  .pensando i { width: 7px; height: 7px; border-radius: 50%; background: var(--suave); animation: rebote 1.2s infinite; }
+  .pensando i:nth-child(2) { animation-delay: .15s; } .pensando i:nth-child(3) { animation-delay: .3s; }
+  @keyframes rebote { 0%, 60%, 100% { opacity: .3; transform: none; } 30% { opacity: 1; transform: translateY(-4px); } }
+
+  /* Código */
+  .codigo { margin: 6px 0 12px; border-radius: 12px; overflow: hidden; background: var(--codigo); border: 1px solid var(--borde); }
+  .codigo .barra { display: flex; justify-content: space-between; align-items: center; padding: 6px 8px 6px 14px;
+    font-size: 12px; color: #94a3b8; border-bottom: 1px solid rgba(255,255,255,.08); }
+  .codigo .barra button { display: inline-flex; align-items: center; gap: 5px; background: none; border: 0;
+    color: #cbd5e1; font-size: 12px; padding: 3px 8px; border-radius: 6px; }
+  .codigo .barra button:hover { background: rgba(255,255,255,.08); }
+  .codigo .barra svg { width: 14px; height: 14px; }
+  pre { margin: 0; padding: 12px 14px; overflow-x: auto; color: var(--codigo-texto);
+    font: 13px/1.5 ui-monospace, "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace; }
+
+  /* Fuentes y ejemplos */
+  .lista { display: grid; gap: 6px; margin-bottom: 10px; }
+  .tarjeta {
+    display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--borde);
+    border-radius: 10px; background: var(--panel-2); color: inherit !important; text-decoration: none;
+    text-align: left; width: 100%; font-size: 14px; transition: border-color .15s, transform .15s;
   }
-  textarea {
-    flex: 1; resize: none; font: inherit; color: var(--texto); background: var(--fondo);
-    border: 1px solid var(--borde); border-radius: 8px; padding: 9px 12px; max-height: 160px;
+  a.tarjeta:hover, button.tarjeta:hover:not(:disabled) { border-color: var(--acento); transform: translateY(-1px); }
+  .tarjeta .num { min-width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center;
+    background: var(--panel); border: 1px solid var(--borde); font-size: 12px; font-weight: 700; color: var(--acento); }
+  .tarjeta .cuerpo { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .tarjeta .origen { font-size: 12px; color: var(--suave); }
+  .tarjeta .ruta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tarjeta .dominio { font-size: 12px; color: var(--suave); white-space: nowrap; }
+  .dato-titulo { font-size: 13px; font-weight: 600; margin: 8px 0 4px !important; }
+  .dato { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-bottom: 4px; font-size: 13.5px; }
+  .dato span { background: var(--panel-2); border: 1px solid var(--borde); border-radius: 7px; padding: 2px 8px; }
+  .dato span:first-child { font-weight: 600; }
+  .acciones { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+
+  /* Opiniones */
+  .opinion { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 14px;
+    padding-top: 12px; border-top: 1px dashed var(--borde); font-size: 13.5px; color: var(--suave); }
+  .icono { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 9px;
+    border: 1px solid transparent; background: none; color: var(--suave); }
+  .icono:hover:not(:disabled) { background: var(--panel-2); border-color: var(--borde); color: var(--texto); }
+  .panel-opinion { width: 100%; display: grid; gap: 10px; margin-top: 6px; padding: 12px;
+    background: var(--panel-2); border-radius: 12px; }
+  .motivos { display: flex; flex-wrap: wrap; gap: 6px; }
+  .motivos button { border: 1px solid var(--borde); background: var(--panel); border-radius: 999px;
+    padding: 4px 12px; font-size: 13px; color: var(--texto); }
+  .motivos button[aria-pressed="true"] { background: var(--acento); border-color: var(--acento); color: var(--sobre-acento); }
+  .campo { width: 100%; padding: 8px 12px; border: 1px solid var(--borde); border-radius: 10px; background: var(--panel); }
+  .gracias { color: var(--exito); font-weight: 600; }
+
+  /* Bienvenida */
+  .bienvenida { text-align: center; margin: 4vh auto 0; max-width: 640px; }
+  .bienvenida .logo { width: 56px; height: 56px; border-radius: 16px; font-size: 18px; margin: 0 auto 14px; }
+  .bienvenida h2 { margin: 0 0 6px; font-size: 26px; letter-spacing: -.02em; }
+  .bienvenida p { color: var(--suave); margin: 0 0 22px; }
+  .ejemplos { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; text-align: left; }
+  .ejemplos button { padding: 12px 14px; border: 1px solid var(--borde); border-radius: var(--radio);
+    background: var(--panel); box-shadow: var(--sombra); text-align: left; transition: border-color .15s, transform .15s; }
+  .ejemplos button:hover { border-color: var(--acento); transform: translateY(-2px); }
+  .ejemplos small { display: block; font-size: 11.5px; font-weight: 700; letter-spacing: .05em;
+    text-transform: uppercase; color: var(--acento); margin-bottom: 2px; }
+
+  /* Entrada */
+  footer { padding: 8px 16px 14px; }
+  #formulario {
+    max-width: 840px; margin: 0 auto; display: flex; align-items: flex-end; gap: 8px; padding: 6px 6px 6px 16px;
+    background: var(--panel); border: 1px solid var(--borde); border-radius: 22px; box-shadow: var(--sombra);
+    transition: border-color .15s;
   }
-  #enviar { background: var(--acento); color: #fff; border: none; padding: 0 18px; font-size: 15px; }
-  .nota { max-width: 860px; margin: 6px auto 0; font-size: 12px; color: var(--suave); }
+  #formulario:focus-within { border-color: var(--acento); }
+  #entrada { flex: 1; resize: none; border: 0; background: none; padding: 8px 0; max-height: 180px; outline: none; }
+  #enviar { width: 38px; height: 38px; border-radius: 50%; border: 0; display: grid; place-items: center;
+    background: var(--acento); color: var(--sobre-acento); }
+  .nota { max-width: 840px; margin: 8px auto 0; font-size: 12px; color: var(--suave); text-align: center; }
+
+  dialog { border: 1px solid var(--borde); border-radius: 18px; padding: 22px; width: min(480px, 92vw);
+    background: var(--panel); color: var(--texto); box-shadow: 0 20px 60px rgba(0,0,0,.3); }
+  dialog::backdrop { background: rgba(10, 14, 20, .45); backdrop-filter: blur(2px); }
+  dialog h3 { margin: 0 0 6px; } dialog p { margin: 0 0 12px; color: var(--suave); font-size: 14px; }
+  dialog textarea { min-height: 110px; resize: vertical; }
+  dialog .acciones { justify-content: flex-end; }
+  .aviso-flotante { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 5;
+    background: var(--texto); color: var(--fondo); padding: 8px 16px; border-radius: 10px; font-size: 14px;
+    animation: aparecer .2s ease-out; }
+
+  @media (max-width: 640px) {
+    header { padding: 10px 12px; } .marca small { display: none; }
+    .avatar { display: none; } .tu .mensaje { max-width: 90%; }
+    main { padding: 16px 10px 8px; } .bienvenida h2 { font-size: 22px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
 <header>
-  <h1>Asistente FRC</h1>
-  <label>Código
-    <select id="lenguaje" aria-label="Lenguaje del código">
-      <option value="java">Java</option>
-      <option value="python">Python</option>
-      <option value="c++">C++</option>
-    </select>
-  </label>
-  <label><input type="checkbox" id="explicar" checked> Explicar en español</label>
-  <button id="nueva" type="button">Nueva conversación</button>
+  <div class="marca">
+    <div class="logo" aria-hidden="true">FRC</div>
+    <div><h1>Asistente FRC</h1><small>La documentación oficial, explicada en español</small></div>
+  </div>
+  <div class="ajustes">
+    <div class="segmentado" role="group" aria-label="Lenguaje del código" id="lenguajes">
+      <button type="button" data-lenguaje="java" aria-pressed="true">Java</button>
+      <button type="button" data-lenguaje="python" aria-pressed="false">Python</button>
+      <button type="button" data-lenguaje="c++" aria-pressed="false">C++</button>
+    </div>
+    <label class="interruptor"><input type="checkbox" id="explicar" checked> Explicar</label>
+    <button class="boton" id="sugerir" type="button" title="Enviar una sugerencia">
+      <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Sugerencias</button>
+    <button class="boton" id="nueva" type="button">
+      <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>Nueva</button>
+  </div>
 </header>
 <main id="desplazable">
   <div class="chat" id="chat">
     <div class="bienvenida" id="bienvenida">
-      Pregunta sobre programación, electrónica o mecánica de FRC.
+      <div class="logo" aria-hidden="true">FRC</div>
+      <h2>¿En qué te ayudo hoy?</h2>
+      <p>Pregunta sobre programación, electrónica o mecánica. Cada respuesta enlaza a su fuente.</p>
       <div class="ejemplos">
-        <button type="button">¿Qué es un brownout?</button>
-        <button type="button">Explícame el PID con código</button>
-        <button type="button">¿Cuánto torque tiene un motor NEO?</button>
-        <button type="button">Cómo programan los equipos su shooter</button>
+        <button type="button" data-pregunta="Explícame el PID con código"><small>Programación</small>Explícame el PID con código</button>
+        <button type="button" data-pregunta="¿Qué es un brownout?"><small>Electrónica</small>¿Qué es un brownout?</button>
+        <button type="button" data-pregunta="¿Cómo configuro AutoBuilder?"><small>PathPlanner</small>¿Cómo configuro AutoBuilder?</button>
+        <button type="button" data-pregunta="¿Qué es Motion Magic?"><small>Phoenix 6</small>¿Qué es Motion Magic?</button>
       </div>
     </div>
   </div>
@@ -256,18 +391,38 @@ PAGINA = r"""<!DOCTYPE html>
 <footer>
   <form id="formulario">
     <textarea id="entrada" rows="1" maxlength="500" placeholder="Escribe tu pregunta…" aria-label="Pregunta"></textarea>
-    <button id="enviar" type="submit">Enviar</button>
+    <button id="enviar" type="submit" aria-label="Enviar">
+      <svg viewBox="0 0 24 24"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg></button>
   </form>
-  <div class="nota">Las explicaciones las redacta un modelo pequeño y pueden tener errores: comprueba siempre la fuente enlazada.</div>
+  <div class="nota">Las explicaciones las redacta un modelo pequeño y pueden tener errores. Comprueba siempre la fuente enlazada.</div>
 </footer>
+<dialog id="dialogo">
+  <form method="dialog" id="form-sugerencia">
+    <h3>Sugerencias</h3>
+    <p>¿Qué le falta al asistente o qué mejorarías? Se guarda en la computadora del equipo, sin tu nombre.</p>
+    <textarea class="campo" id="sugerencia" maxlength="500" required aria-label="Sugerencia"></textarea>
+    <div class="acciones">
+      <button class="boton" type="button" id="cancelar">Cancelar</button>
+      <button class="boton primario" type="submit">Enviar</button>
+    </div>
+  </form>
+</dialog>
 <script>
+// Iconos de Feather (licencia MIT).
+const ICONO = {
+  arriba: '<svg viewBox="0 0 24 24"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg>',
+  abajo: '<svg viewBox="0 0 24 24"><path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3zm7-13h2.67A2.31 2.31 0 0 1 22 4v7a2.31 2.31 0 0 1-2.33 2H17"/></svg>',
+  copiar: '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+};
+const MOTIVOS = ["Datos incorrectos", "No respondió lo que pregunté", "Fuentes equivocadas",
+                 "Incompleta o cortada", "El código no sirve", "Otro"];
+
 const chat = document.getElementById("chat");
 const desplazable = document.getElementById("desplazable");
 const entrada = document.getElementById("entrada");
 const enviar = document.getElementById("enviar");
-const lenguaje = document.getElementById("lenguaje");
 const explicar = document.getElementById("explicar");
-let ocupado = false;
+let lenguaje = "java", ocupado = false;
 
 function nuevaSesion() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -277,17 +432,30 @@ function nuevaSesion() {
 }
 let sesion = sessionStorage.getItem("sesion") || nuevaSesion();
 
+// Crea un elemento con clase y texto. El texto recibido nunca se inserta como HTML.
+function el(etiqueta, clase, texto) {
+  const e = document.createElement(etiqueta);
+  if (clase) e.className = clase;
+  if (texto !== undefined) e.textContent = texto;
+  return e;
+}
+
 function alFinal() {
   return desplazable.scrollHeight - desplazable.scrollTop - desplazable.clientHeight < 80;
 }
 
-// Escribe un texto con sus enlaces como nodos: nunca se inserta HTML recibido.
+function avisar(texto) {
+  const a = el("div", "aviso-flotante", texto);
+  a.setAttribute("role", "status");
+  document.body.appendChild(a);
+  setTimeout(() => a.remove(), 2200);
+}
+
 function conEnlaces(elemento, texto) {
-  const partes = texto.split(/(https?:\/\/[^\s<>"]+)/g);
-  partes.forEach((parte, i) => {
+  texto.split(/(https?:\/\/[^\s<>"]+)/g).forEach((parte, i) => {
     if (i % 2) {
-      const a = document.createElement("a");
-      a.href = parte; a.textContent = parte; a.target = "_blank"; a.rel = "noopener noreferrer";
+      const a = el("a", "", parte);
+      a.href = parte; a.target = "_blank"; a.rel = "noopener noreferrer";
       elemento.appendChild(a);
     } else if (parte) {
       elemento.appendChild(document.createTextNode(parte));
@@ -295,114 +463,210 @@ function conEnlaces(elemento, texto) {
   });
 }
 
-// Convierte la salida de texto del asistente en párrafos, código y botones.
+// En una página sin HTTPS no existe navigator.clipboard: se copia a la antigua.
+async function copiar(texto) {
+  try { await navigator.clipboard.writeText(texto); return true; } catch (e) { /* sigue */ }
+  const area = el("textarea");
+  area.value = texto; area.style.position = "fixed"; area.style.opacity = "0";
+  document.body.appendChild(area); area.select();
+  let bien = false;
+  try { bien = document.execCommand("copy"); } catch (e) { /* sin permiso */ }
+  area.remove();
+  return bien;
+}
+
+function bloqueCodigo(caja) {
+  const bloque = el("div", "codigo");
+  const barra = el("div", "barra", "");
+  barra.appendChild(el("span", "", "Código"));
+  const b = el("button");
+  b.type = "button"; b.innerHTML = ICONO.copiar; b.append("Copiar");
+  const pre = el("pre");
+  b.addEventListener("click", async () => avisar(await copiar(pre.textContent) ? "Código copiado" : "No se pudo copiar"));
+  barra.appendChild(b);
+  bloque.append(barra, pre);
+  caja.appendChild(bloque);
+  return pre;
+}
+
+function tarjetaFuente(lista, numero, texto) {
+  const a = el("a", "tarjeta");
+  a.target = "_blank"; a.rel = "noopener noreferrer";
+  const corte = texto.indexOf(": ");
+  const cuerpo = el("span", "cuerpo");
+  cuerpo.append(el("span", "origen", corte > 0 ? texto.slice(0, corte) : ""),
+                el("span", "ruta", corte > 0 ? texto.slice(corte + 2) : texto));
+  a.append(el("span", "num", numero), cuerpo, el("span", "dominio", ""));
+  a.title = texto;
+  lista.appendChild(a);
+  return a;
+}
+
+function tarjetaEjemplo(numero, texto) {
+  const b = el("button", "tarjeta");
+  b.type = "button";
+  const corte = texto.indexOf(": ");
+  const cuerpo = el("span", "cuerpo");
+  cuerpo.append(el("span", "origen", corte > 0 ? texto.slice(0, corte) : "GitHub"),
+                el("span", "ruta", corte > 0 ? texto.slice(corte + 2) : texto));
+  b.append(el("span", "num", numero), cuerpo, el("span", "dominio", "Ver y explicar"));
+  b.addEventListener("click", () => preguntar(`/ver ${numero}`, `Ver ejemplo ${numero}: ${texto}`));
+  return b;
+}
+
+const SECCIONES = /^(Fuentes|Código en proyectos de GitHub|Código de la documentación.*|Datos copiados del original.*|También puede servirte):?/;
+
+// Convierte la salida de texto del asistente en párrafos, código, fuentes y botones.
 function dibujar(caja, texto, terminado) {
   caja.replaceChildren();
   texto = texto.replace(/^Neurona: /gm, "");
-  const lineas = texto.split("\n");
-  let codigo = null, vacias = 0;
-  const ver = new Set();
-  for (const linea of lineas) {
+  let codigo = null, vacias = 0, seccion = null, lista = null, fuente = null, original = false;
+  for (const linea of texto.split("\n")) {
+    if (seccion === "fuentes") {
+      const m = linea.match(/^\s+\[(\d+)\] (.+)$/);
+      if (m) { fuente = tarjetaFuente(lista, m[1], m[2]); continue; }
+      const u = linea.match(/^\s+(https?:\/\/\S+)$/);
+      if (u && fuente) {
+        fuente.href = u[1];
+        try { fuente.querySelector(".dominio").textContent = new URL(u[1]).hostname.replace(/^www\./, ""); } catch (e) { /* sin dominio */ }
+        continue;
+      }
+      seccion = null;
+    } else if (seccion === "datos") {
+      // Filas de tablas copiadas del original: no son código.
+      const m = linea.match(/^\s+(\[\d+\] .+)$/);
+      if (m && !/^ {6}/.test(linea)) { caja.appendChild(el("p", "dato-titulo", m[1])); continue; }
+      if (/^ {6}\S/.test(linea)) {
+        const fila = caja.appendChild(el("div", "dato"));
+        linea.trim().split(" | ").forEach(celda => fila.appendChild(el("span", "", celda)));
+        continue;
+      }
+      if (!linea.trim()) continue;
+      seccion = null;
+    } else if (seccion === "github") {
+      const m = linea.match(/^\s+(\d+)\. (.+)$/);
+      if (m) { lista.appendChild(tarjetaEjemplo(m[1], m[2])); continue; }
+      seccion = null;
+    }
     if (/^ {4}/.test(linea) && !/^ {4,}https?:/.test(linea)) {
-      if (!codigo) { codigo = document.createElement("pre"); caja.appendChild(codigo); }
+      if (!codigo) codigo = bloqueCodigo(caja);
       codigo.textContent += (codigo.textContent ? "\n".repeat(vacias + 1) : "") + linea.slice(4);
       vacias = 0;
       continue;
     }
     if (!linea.trim()) { if (codigo) vacias++; continue; }
     codigo = null; vacias = 0;
-    if (/^\/(ver|original)\b/.test(linea)) {
-      if (linea.startsWith("/ver")) ver.add("ver");
-      if (linea.startsWith("/original")) ver.add("original");
+    if (/^\/original\b/.test(linea)) { original = true; continue; }
+    if (/^\/ver\b/.test(linea)) continue;
+    const titulo = linea.match(SECCIONES);
+    if (titulo) {
+      caja.appendChild(el("p", "seccion", linea.replace(/:\s*$/, "")));
+      if (linea.startsWith("Datos copiados")) seccion = "datos";
+      if (/^(Fuentes|Código en proyectos)/.test(linea)) {
+        lista = caja.appendChild(el("div", "lista"));
+        seccion = linea.startsWith("Fuentes") ? "fuentes" : "github";
+      }
       continue;
     }
-    const p = document.createElement("p");
-    if (/^(Fuentes|Código en proyectos de GitHub|Código de la documentación|Datos copiados del original|También puede servirte)/.test(linea)) p.className = "titulo";
-    else if (/^⚠|^No encontré ejemplos en/.test(linea)) p.className = "aviso";
-    else if (/^(Buscar en|\(Entendido como|\s+https?:)/.test(linea)) p.className = "tenue";
-    conEnlaces(p, linea);
+    let clase = "";
+    if (/^⚠|^No encontré ejemplos en/.test(linea)) clase = "aviso";
+    else if (/^\(Entendido como|^\(código en|^\(Otra persona/.test(linea)) clase = "chip";
+    else if (/^(Buscar en|\s+https?:)/.test(linea)) clase = "tenue";
+    const p = el("p", clase);
+    conEnlaces(p, linea.replace(/^\s+/, ""));
     caja.appendChild(p);
   }
   if (!terminado) {
-    const ultimo = caja.lastElementChild || caja.appendChild(document.createElement("p"));
-    ultimo.classList.add("escribiendo");
+    if (!caja.childElementCount) {
+      const puntos = el("span", "pensando");
+      puntos.setAttribute("aria-label", "Pensando");
+      puntos.append(el("i"), el("i"), el("i"));
+      caja.appendChild(puntos);
+    } else {
+      caja.lastElementChild.classList.add("escribiendo");
+    }
     return;
   }
-  const acciones = document.createElement("div");
-  acciones.className = "acciones";
-  if (ver.has("ver")) {
-    const cuantos = (texto.match(/^  \d+\. /gm) || []).length;
-    for (let i = 1; i <= cuantos; i++) {
-      acciones.appendChild(boton(`Ver ejemplo ${i}`, `/ver ${i}`));
-    }
+  if (original) {
+    const acciones = caja.appendChild(el("div", "acciones"));
+    const b = el("button", "boton", "Ver texto original");
+    b.type = "button";
+    b.addEventListener("click", () => preguntar("/original", "Ver texto original"));
+    acciones.appendChild(b);
   }
-  if (ver.has("original")) acciones.appendChild(boton("Texto original", "/original"));
-  if (acciones.children.length) caja.appendChild(acciones);
 }
 
-// Guarda la respuesta que no sirvió, con un comentario opcional.
-function botonOpinion(caja, pregunta, respuesta) {
-  const b = document.createElement("button");
-  b.type = "button"; b.textContent = "No me sirvió";
-  b.addEventListener("click", () => {
-    b.remove();
-    const form = document.createElement("form");
-    form.className = "opinion";
-    const campo = document.createElement("input");
-    campo.maxLength = 500; campo.placeholder = "¿Qué falló? (opcional)";
-    campo.setAttribute("aria-label", "Qué falló");
-    const listo = document.createElement("button");
-    listo.type = "submit"; listo.textContent = "Guardar";
-    form.append(campo, listo);
-    form.addEventListener("submit", async e => {
+async function guardarOpinion(datos) {
+  try {
+    return (await fetch("/opinion", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(datos),
+    })).ok;
+  } catch (e) { return false; }
+}
+
+// "¿Te sirvió?" debajo de cada respuesta.
+function opinion(caja, pregunta, respuesta) {
+  const fila = caja.appendChild(el("div", "opinion"));
+  fila.appendChild(el("span", "", "¿Te sirvió?"));
+  const si = el("button", "icono"), no = el("button", "icono");
+  si.type = no.type = "button";
+  si.innerHTML = ICONO.arriba; no.innerHTML = ICONO.abajo;
+  si.setAttribute("aria-label", "Sí, me sirvió"); si.title = "Sí, me sirvió";
+  no.setAttribute("aria-label", "No me sirvió"); no.title = "No me sirvió";
+  const base = { pregunta, respuesta: respuesta.slice(0, 20000) };
+  const gracias = texto => fila.replaceChildren(el("span", "gracias", texto));
+
+  si.addEventListener("click", async () => {
+    si.disabled = no.disabled = true;
+    if (await guardarOpinion({ ...base, valor: "util" })) gracias("¡Gracias!");
+    else { si.disabled = no.disabled = false; avisar("No se guardó. Inténtalo otra vez."); }
+  });
+  no.addEventListener("click", () => {
+    si.disabled = no.disabled = true;
+    const panel = fila.appendChild(el("form", "panel-opinion"));
+    panel.appendChild(el("span", "", "¿Qué falló?"));
+    const motivos = panel.appendChild(el("div", "motivos"));
+    let motivo = "";
+    for (const m of MOTIVOS) {
+      const b = motivos.appendChild(el("button", "", m));
+      b.type = "button"; b.setAttribute("aria-pressed", "false");
+      b.addEventListener("click", () => {
+        motivo = motivo === m ? "" : m;
+        motivos.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x.textContent === motivo)));
+      });
+    }
+    const campo = panel.appendChild(el("input", "campo"));
+    campo.maxLength = 500; campo.placeholder = "Detalles (opcional): qué esperabas, qué dato está mal…";
+    campo.setAttribute("aria-label", "Detalles");
+    const acciones = panel.appendChild(el("div", "acciones"));
+    const cancelar = acciones.appendChild(el("button", "boton", "Cancelar"));
+    const listo = acciones.appendChild(el("button", "boton primario", "Enviar"));
+    cancelar.type = "button"; listo.type = "submit";
+    cancelar.addEventListener("click", () => { panel.remove(); si.disabled = no.disabled = false; });
+    panel.addEventListener("submit", async e => {
       e.preventDefault();
       listo.disabled = true;
-      let bien = false;
-      try {
-        bien = (await fetch("/opinion", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ pregunta, respuesta: respuesta.slice(0, 20000), comentario: campo.value }),
-        })).ok;
-      } catch (error) { /* se avisa abajo */ }
-      if (!bien) { listo.disabled = false; listo.textContent = "No se guardó. Reintentar"; return; }
-      const p = document.createElement("p");
-      p.className = "tenue"; p.textContent = "Guardada para revisarla. Gracias.";
-      form.replaceWith(p);
+      if (await guardarOpinion({ ...base, valor: "no_util", motivo, comentario: campo.value })) {
+        gracias("Gracias. La revisaremos para mejorar el asistente.");
+      } else { listo.disabled = false; avisar("No se guardó. Inténtalo otra vez."); }
     });
-    caja.appendChild(form);
-    campo.focus();
   });
-  let acciones = caja.querySelector(".acciones");
-  if (!acciones) {
-    acciones = document.createElement("div");
-    acciones.className = "acciones";
-    caja.appendChild(acciones);
-  }
-  acciones.appendChild(b);
-}
-
-function boton(nombre, orden) {
-  const b = document.createElement("button");
-  b.type = "button"; b.textContent = nombre;
-  b.addEventListener("click", () => preguntar(orden, nombre));
-  return b;
+  fila.append(si, no);
 }
 
 function burbuja(clase, texto) {
   document.getElementById("bienvenida")?.remove();
-  const div = document.createElement("div");
-  div.className = "mensaje " + clase;
-  if (texto) div.textContent = texto;
-  chat.appendChild(div);
+  const fila = el("div", "fila " + clase);
+  if (clase === "neurona") fila.appendChild(el("div", "avatar", "N")).setAttribute("aria-hidden", "true");
+  const mensaje = fila.appendChild(el("div", "mensaje", texto));
+  chat.appendChild(fila);
   desplazable.scrollTop = desplazable.scrollHeight;
-  return div;
+  return mensaje;
 }
 
 async function enviarAlServidor(texto, caja) {
   const respuesta = await fetch("/preguntar", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ sesion, texto }),
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sesion, texto }),
   });
   if (!respuesta.ok) throw new Error(await respuesta.text());
   const lector = respuesta.body.getReader();
@@ -432,15 +696,13 @@ async function preguntar(texto, mostrado) {
   ocupado = true; enviar.disabled = true;
   burbuja("tu", mostrado || texto);
   const caja = burbuja("neurona", "");
-  caja.classList.add("escribiendo");
+  dibujar(caja, "", false);
   try {
     const final = await enviarAlServidor(texto, caja);
-    caja.classList.remove("escribiendo");
     dibujar(caja, final.trim() || "(sin respuesta)", true);
-    botonOpinion(caja, texto, final);
+    if (!texto.startsWith("/")) opinion(caja, texto, final);
   } catch (error) {
-    caja.classList.remove("escribiendo");
-    caja.textContent = "No se pudo conectar con el asistente. ¿Sigue abierto el programa web.py?";
+    caja.replaceChildren(el("p", "aviso", "No se pudo conectar con el asistente. ¿Sigue abierto el programa web.py?"));
   }
   ocupado = false; enviar.disabled = false;
   entrada.focus();
@@ -463,18 +725,40 @@ entrada.addEventListener("input", () => {
   entrada.style.height = entrada.scrollHeight + "px";
 });
 document.querySelectorAll(".ejemplos button").forEach(b =>
-  b.addEventListener("click", () => preguntar(b.textContent)));
-lenguaje.addEventListener("change", () => ajuste("/" + lenguaje.value));
+  b.addEventListener("click", () => preguntar(b.dataset.pregunta)));
+
+const botonesLenguaje = document.querySelectorAll("#lenguajes button");
+function elegirLenguaje(nombre, enviarOrden) {
+  lenguaje = nombre;
+  botonesLenguaje.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lenguaje === nombre)));
+  if (enviarOrden) ajuste("/" + nombre);
+}
+botonesLenguaje.forEach(b => b.addEventListener("click", () => elegirLenguaje(b.dataset.lenguaje, true)));
 explicar.addEventListener("change", () => ajuste(explicar.checked ? "/explicar si" : "/explicar no"));
+
 document.getElementById("nueva").addEventListener("click", () => {
   if (ocupado) return;
   sesion = nuevaSesion();
-  lenguaje.value = "java"; explicar.checked = true;
+  elegirLenguaje("java", false); explicar.checked = true;
   chat.replaceChildren();
-  burbuja("neurona", "Conversación nueva. ¿En qué te ayudo?");
+  dibujar(burbuja("neurona", ""), "Conversación nueva. ¿En qué te ayudo?", true);
 });
+
+const dialogo = document.getElementById("dialogo");
+const sugerencia = document.getElementById("sugerencia");
+document.getElementById("sugerir").addEventListener("click", () => { sugerencia.value = ""; dialogo.showModal(); });
+document.getElementById("cancelar").addEventListener("click", () => dialogo.close());
+document.getElementById("form-sugerencia").addEventListener("submit", async e => {
+  e.preventDefault();
+  const texto = sugerencia.value.trim();
+  if (!texto) return;
+  if (await guardarOpinion({ valor: "sugerencia", comentario: texto })) {
+    dialogo.close(); avisar("¡Gracias por tu sugerencia!");
+  } else avisar("No se guardó. Inténtalo otra vez.");
+});
+
 // Una sesión guardada puede tener otros ajustes: se fijan los de la página.
-ajuste("/" + lenguaje.value).then(() => ajuste("/explicar si"));
+ajuste("/" + lenguaje).then(() => ajuste("/explicar si"));
 entrada.focus();
 </script>
 </body>
