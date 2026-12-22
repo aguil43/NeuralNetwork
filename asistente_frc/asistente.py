@@ -17,6 +17,7 @@ from urllib.parse import quote_plus
 from buscador import LENGUAJES, PIDE_CODIGO, Buscador, ampliar, codigo_en, productos
 from ejemplos import (EJEMPLOS, PIDE_GITHUB, BuscadorEjemplos, enlace_github,
                       para_explicar, solo_tema, tema_de)
+import verificadas
 from explicador import ARCHIVO_MODELO, FRAGMENTOS_A_EXPLICAR, Explicador, filas_originales, sin_respaldo
 
 MINIMO_CHARLA = 0.90      # parecido con los ejemplos de charla
@@ -160,6 +161,7 @@ class Asistente:
         self.lenguaje, self.historial = "java", []
         self.anterior, self.ejemplos, self.pregunta = [], [], ""
         self.previa = ""  # última pregunta técnica, ya completa
+        self.verificadas = verificadas.Verificadas(self.buscador.codificar)
 
     def orden(self, texto):
         partes = texto[1:].lower().split()
@@ -234,6 +236,11 @@ class Asistente:
             for nombre in LENGUAJES:  # "en python" cambia el lenguaje
                 if re.search(rf"(?<!\w){re.escape(nombre)}(?!\w)", texto.lower()):
                     self.lenguaje = nombre
+        # Lo que un mentor ya respondió va antes que todo lo demás.
+        hallada = None if en_github else self.verificadas.buscar(texto)
+        if hallada and hallada[3]:
+            self.previa, self.anterior = texto, []
+            return verificadas.mostrar(hallada[0])
         if en_github:
             self.previa = texto
             return self.responder_con_github(texto)
@@ -242,6 +249,9 @@ class Asistente:
             self.buscador, texto, FRAGMENTOS_A_EXPLICAR if self.con_explicacion else 3)
         if destino == "charla" and re.search(r"\bc[oó]digo\b", texto, re.I):
             destino = "documentos"
+        if hallada and destino != "charla":
+            verificadas.mostrar(hallada[0], hallada[1])
+            print("Lo que dice la documentación:")
         if destino == "charla":
             self.historial.append(texto)
             self.historial.append(

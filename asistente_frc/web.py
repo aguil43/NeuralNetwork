@@ -6,12 +6,18 @@ Escucha en todas las interfaces, así que otras computadoras de la red privada
 pueden usarla. Cada navegador tiene su propia conversación; los modelos se
 cargan una sola vez y se comparten. Como todo corre en la CPU, se atiende una
 pregunta a la vez y las demás esperan su turno.
+
+/mentores es el panel de los mentores: revisan las opiniones y escriben
+respuestas verificadas. Pide la clave de equipo/clave_mentores.txt, que se crea
+al primer arranque y se muestra en la terminal.
 """
 
 import contextlib
 import copy
+import hmac
 import json
 import re
+import secrets
 import socket
 import sys
 import threading
@@ -20,6 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import opiniones
 from asistente import Asistente
+from verificadas import CARPETA
 
 DIRECCION = "0.0.0.0"  # todas las interfaces; "127.0.0.1" = solo esta computadora
 PUERTO = int(sys.argv[1]) if len(sys.argv) > 1 else 8001
@@ -27,6 +34,20 @@ MAX_CARACTERES = 500
 MAX_SESIONES = 50
 DURACION_SESION = 2 * 3600  # segundos sin uso antes de olvidar una conversación
 ID_SESION = re.compile(r"[0-9a-f]{32}")
+CLAVE = CARPETA / "clave_mentores.txt"
+
+
+def clave_mentores():
+    """La clave del panel de mentores. La primera vez se crea al azar."""
+    if not CLAVE.exists():
+        CARPETA.mkdir(exist_ok=True)
+        CLAVE.write_text(secrets.token_urlsafe(9) + "\n", encoding="utf-8")
+        CLAVE.chmod(0o600)  # solo la puede leer el dueño de la computadora
+    return CLAVE.read_text(encoding="utf-8").strip()
+
+
+def limpio(valor, maximo):
+    return " ".join(str(valor).split())[:maximo]
 
 
 def ip_local():
@@ -78,6 +99,8 @@ class Flujo:
 
 class Servidor(BaseHTTPRequestHandler):
     sesiones = None
+    verificadas = None
+    clave = ""
     turno = threading.Lock()  # una respuesta a la vez: la CPU no da para más
 
     def log_message(self, formato, *args):
@@ -91,9 +114,23 @@ class Servidor(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(datos)
 
+    def responder_json(self, codigo, datos):
+        self.responder_simple(codigo, "application/json; charset=utf-8", json.dumps(datos, ensure_ascii=False))
+
+    def leer_json(self, maximo):
+        largo = int(self.headers.get("Content-Length", 0))
+        if not 0 < largo <= maximo:
+            raise ValueError
+        datos = json.loads(self.rfile.read(largo))
+        if not isinstance(datos, dict):
+            raise ValueError
+        return datos
+
     def do_GET(self):
         if self.path in ("/", "/index.html"):
             self.responder_simple(200, "text/html; charset=utf-8", PAGINA)
+        elif self.path == "/mentores":
+            self.responder_simple(200, "text/html; charset=utf-8", PAGINA_MENTORES)
         else:
             self.responder_simple(404, "text/plain; charset=utf-8", "No existe")
 
@@ -103,6 +140,8 @@ class Servidor(BaseHTTPRequestHandler):
             if not 0 < largo <= 5 * opiniones.MAX_RESPUESTA:
                 raise ValueError
             datos = json.loads(self.rfile.read(largo))
+            esperada = str(datos.get("esperada", "")).strip()
+            fuente = limpio(datos.get("fuente", ""), 500)
             valor = str(datos.get("valor", "no_util"))
             motivo = str(datos.get("motivo", ""))
             pregunta, respuesta = str(datos.get("pregunta", "")), str(datos.get("respuesta", ""))
@@ -113,13 +152,58 @@ class Servidor(BaseHTTPRequestHandler):
                 raise ValueError
         except (ValueError, KeyError, TypeError, AttributeError):
             return self.responder_simple(400, "text/plain; charset=utf-8", "Petición no válida")
-        guardada = opiniones.guardar(pregunta, respuesta, comentario, valor, motivo)
+        guardada = opiniones.guardar(pregunta, respuesta, comentario, valor, motivo, esperada, fuente)
         self.responder_simple(200 if guardada else 507, "text/plain; charset=utf-8",
                               "Guardada" if guardada else "Sin espacio")
+
+    def mentores(self):
+        """Acciones del panel de mentores. Todas piden la clave."""
+        if not hmac.compare_digest(self.headers.get("X-Clave", "").encode(), self.clave.encode()):
+            time.sleep(1)  # frena a quien intente adivinarla
+            return self.responder_json(403, {"error": "Clave incorrecta"})
+        try:
+            datos = self.leer_json(100_000)
+            accion = datos.get("accion")
+            if accion == "listar":
+                todas = opiniones.leer()
+                return self.responder_json(200, {
+                    "opiniones": [o for o in todas if o["valor"] != "util"],
+                    "utiles": sum(o["valor"] == "util" for o in todas),
+                    "verificadas": self.verificadas.lista})
+            if accion == "estado":
+                identificador, estado = str(datos["id"]), str(datos["estado"])
+                if estado not in opiniones.ESTADOS_VALIDOS or not re.fullmatch(r"[0-9a-z]{1,40}", identificador):
+                    raise ValueError
+                opiniones.marcar(identificador, estado)
+                return self.responder_json(200, {"ok": True})
+            if accion == "agregar":
+                preguntas = [p for p in (limpio(p, 300) for p in datos["preguntas"][:10]) if p]
+                respuesta = str(datos["respuesta"]).strip()[:4000]
+                fuente, autor = limpio(datos["fuente"], 500), limpio(datos["autor"], 80)
+                opinion = str(datos.get("opinion", ""))
+                if not (preguntas and respuesta and fuente and autor) or not re.fullmatch(r"[0-9a-z]{0,40}", opinion):
+                    raise ValueError
+                entrada = self.verificadas.agregar(preguntas, respuesta, fuente, autor, opinion)
+                if opinion:
+                    opiniones.marcar(opinion, "resuelta")
+                return self.responder_json(200, entrada)
+            if accion == "eliminar":
+                borrada = self.verificadas.eliminar(str(datos["id"]))
+                return self.responder_json(200 if borrada else 404, {"ok": borrada})
+            if accion == "probar":
+                hallada = self.verificadas.buscar(limpio(datos["pregunta"], 500))
+                return self.responder_json(200, {"hallada": hallada and {
+                    "id": hallada[0]["id"], "pregunta": hallada[1],
+                    "parecido": round(hallada[2], 3), "segura": hallada[3]}})
+            raise ValueError
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return self.responder_simple(400, "text/plain; charset=utf-8", "Petición no válida")
 
     def do_POST(self):
         if self.path == "/opinion":
             return self.guardar_opinion()
+        if self.path == "/mentores":
+            return self.mentores()
         if self.path != "/preguntar":
             return self.responder_simple(404, "text/plain; charset=utf-8", "No existe")
         try:
@@ -206,6 +290,12 @@ PAGINA = r"""<!DOCTYPE html>
   }
   .marca h1 { font-size: 16px; margin: 0; line-height: 1.2; }
   .marca small { color: var(--suave); font-size: 12.5px; }
+  .preliminar { font-size: 11px; font-weight: 600; vertical-align: 2px; margin-left: 6px; padding: 2px 8px;
+    border-radius: 999px; background: var(--aviso-fondo); color: var(--aviso); }
+  .verificada { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600;
+    color: var(--exito); background: color-mix(in srgb, var(--exito) 12%, transparent);
+    padding: 3px 10px; border-radius: 999px; margin-bottom: 10px !important; }
+  .nota a { color: inherit; }
   .ajustes { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .segmentado {
     display: inline-flex; background: var(--panel-2); border: 1px solid var(--borde);
@@ -308,6 +398,7 @@ PAGINA = r"""<!DOCTYPE html>
   .motivos button { border: 1px solid var(--borde); background: var(--panel); border-radius: 999px;
     padding: 4px 12px; font-size: 13px; color: var(--texto); }
   .motivos button[aria-pressed="true"] { background: var(--acento); border-color: var(--acento); color: var(--sobre-acento); }
+  textarea.campo { resize: vertical; }
   .campo { width: 100%; padding: 8px 12px; border: 1px solid var(--borde); border-radius: 10px; background: var(--panel); }
   .gracias { color: var(--exito); font-weight: 600; }
 
@@ -358,7 +449,7 @@ PAGINA = r"""<!DOCTYPE html>
 <header>
   <div class="marca">
     <div class="logo" aria-hidden="true">FRC</div>
-    <div><h1>Asistente FRC</h1><small>La documentación oficial, explicada en español</small></div>
+    <div><h1>Asistente FRC <span class="preliminar">Versión preliminar</span></h1><small>La documentación oficial, explicada en español</small></div>
   </div>
   <div class="ajustes">
     <div class="segmentado" role="group" aria-label="Lenguaje del código" id="lenguajes">
@@ -394,7 +485,7 @@ PAGINA = r"""<!DOCTYPE html>
     <button id="enviar" type="submit" aria-label="Enviar">
       <svg viewBox="0 0 24 24"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg></button>
   </form>
-  <div class="nota">Las explicaciones las redacta un modelo pequeño y pueden tener errores. Comprueba siempre la fuente enlazada.</div>
+  <div class="nota">Versión preliminar: las explicaciones las redacta un modelo pequeño y pueden tener errores. Comprueba siempre la fuente enlazada. · <a href="/mentores">Mentores</a></div>
 </footer>
 <dialog id="dialogo">
   <form method="dialog" id="form-sugerencia">
@@ -514,7 +605,7 @@ function tarjetaEjemplo(numero, texto) {
   return b;
 }
 
-const SECCIONES = /^(Fuentes|Código en proyectos de GitHub|Código de la documentación.*|Datos copiados del original.*|También puede servirte):?/;
+const SECCIONES = /^(Lo que dice la documentación|Fuentes|Código en proyectos de GitHub|Código de la documentación.*|Datos copiados del original.*|También puede servirte):?/;
 
 // Convierte la salida de texto del asistente en párrafos, código, fuentes y botones.
 function dibujar(caja, texto, terminado) {
@@ -569,9 +660,10 @@ function dibujar(caja, texto, terminado) {
       continue;
     }
     let clase = "";
-    if (/^⚠|^No encontré ejemplos en/.test(linea)) clase = "aviso";
+    if (/^✔/.test(linea)) clase = "verificada";
+    else if (/^⚠|^No encontré ejemplos en/.test(linea)) clase = "aviso";
     else if (/^\(Entendido como|^\(código en|^\(Otra persona/.test(linea)) clase = "chip";
-    else if (/^(Buscar en|\s+https?:)/.test(linea)) clase = "tenue";
+    else if (/^(Buscar en|Verificada por|\s+https?:)/.test(linea)) clase = "tenue";
     const p = el("p", clase);
     conEnlaces(p, linea.replace(/^\s+/, ""));
     caja.appendChild(p);
@@ -636,8 +728,15 @@ function opinion(caja, pregunta, respuesta) {
       });
     }
     const campo = panel.appendChild(el("input", "campo"));
-    campo.maxLength = 500; campo.placeholder = "Detalles (opcional): qué esperabas, qué dato está mal…";
+    campo.maxLength = 500; campo.placeholder = "Detalles (opcional): qué dato está mal, qué faltó…";
     campo.setAttribute("aria-label", "Detalles");
+    const esperada = panel.appendChild(el("textarea", "campo"));
+    esperada.maxLength = 2000; esperada.rows = 2;
+    esperada.placeholder = "¿Qué respuesta esperabas? (opcional)";
+    esperada.setAttribute("aria-label", "Respuesta esperada");
+    const fuente = panel.appendChild(el("input", "campo"));
+    fuente.maxLength = 500; fuente.placeholder = "¿Dónde lo leíste? Enlace o página (opcional)";
+    fuente.setAttribute("aria-label", "Dónde lo leíste");
     const acciones = panel.appendChild(el("div", "acciones"));
     const cancelar = acciones.appendChild(el("button", "boton", "Cancelar"));
     const listo = acciones.appendChild(el("button", "boton primario", "Enviar"));
@@ -646,7 +745,8 @@ function opinion(caja, pregunta, respuesta) {
     panel.addEventListener("submit", async e => {
       e.preventDefault();
       listo.disabled = true;
-      if (await guardarOpinion({ ...base, valor: "no_util", motivo, comentario: campo.value })) {
+      if (await guardarOpinion({ ...base, valor: "no_util", motivo, comentario: campo.value,
+                                   esperada: esperada.value, fuente: fuente.value })) {
         gracias("Gracias. La revisaremos para mejorar el asistente.");
       } else { listo.disabled = false; avisar("No se guardó. Inténtalo otra vez."); }
     });
@@ -765,10 +865,322 @@ entrada.focus();
 </html>
 """
 
+PAGINA_MENTORES = r"""<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<title>Mentores · Asistente FRC</title>
+<style>
+  :root {
+    --fondo: #f5f6f8; --panel: #ffffff; --panel-2: #f0f2f5; --texto: #161a20; --suave: #5d6876;
+    --borde: #e1e5ea; --acento: #2563eb; --acento-2: #7c3aed; --peligro: #b42318; --exito: #15803d;
+    --aviso-fondo: #fff7e6; --aviso: #8a5300; --sombra: 0 1px 2px rgba(16,24,40,.06), 0 4px 16px rgba(16,24,40,.06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --fondo: #0d1117; --panel: #161b22; --panel-2: #1f2630; --texto: #e6edf3; --suave: #9aa6b2;
+      --borde: #2a323d; --acento: #5b8cff; --acento-2: #a78bfa; --peligro: #f97066; --exito: #4ade80;
+      --aviso-fondo: #2b2110; --aviso: #f0c060; --sombra: 0 1px 2px rgba(0,0,0,.3), 0 4px 16px rgba(0,0,0,.25);
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--fondo); color: var(--texto);
+    font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  button, input, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; } button:disabled { opacity: .5; cursor: default; }
+  :focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; background: var(--panel);
+    border-bottom: 1px solid var(--borde); position: sticky; top: 0; z-index: 2; flex-wrap: wrap; }
+  .logo { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; color: #fff;
+    background: linear-gradient(135deg, var(--acento), var(--acento-2)); font-weight: 800; font-size: 12px; }
+  header h1 { font-size: 16px; margin: 0 auto 0 0; }
+  header a { color: var(--acento); font-size: 14px; }
+  main { max-width: 900px; margin: 0 auto; padding: 20px 16px 60px; }
+  .boton { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; font-size: 13.5px;
+    background: var(--panel); border: 1px solid var(--borde); border-radius: 10px; }
+  .boton:hover:not(:disabled) { border-color: var(--acento); }
+  .primario { background: var(--acento); border-color: var(--acento); color: #fff; }
+  .peligro { color: var(--peligro); }
+  .tarjeta { background: var(--panel); border: 1px solid var(--borde); border-radius: 14px; padding: 16px 18px;
+    box-shadow: var(--sombra); margin-bottom: 12px; }
+  .pestanas { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 16px; background: var(--panel-2);
+    padding: 4px; border-radius: 12px; border: 1px solid var(--borde); }
+  .pestanas button { border: 0; background: none; padding: 7px 14px; border-radius: 9px; color: var(--suave); font-size: 14px; }
+  .pestanas button[aria-selected="true"] { background: var(--panel); color: var(--texto); font-weight: 600; box-shadow: var(--sombra); }
+  .meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 12.5px; color: var(--suave); margin-bottom: 6px; }
+  .insignia { padding: 2px 9px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--borde); font-size: 12px; }
+  .insignia.mala { background: var(--aviso-fondo); color: var(--aviso); border-color: transparent; }
+  .insignia.buena { color: var(--exito); }
+  .pregunta { font-weight: 600; font-size: 16px; margin: 2px 0 8px; }
+  .campo-dato { margin: 6px 0; font-size: 14px; } .campo-dato b { color: var(--suave); font-weight: 600; }
+  .texto { white-space: pre-wrap; overflow-wrap: anywhere; }
+  details { margin: 8px 0; font-size: 14px; } summary { cursor: pointer; color: var(--acento); }
+  details .texto { background: var(--panel-2); border-radius: 10px; padding: 10px 12px; margin-top: 6px; max-height: 320px; overflow: auto; }
+  .acciones { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  label { display: block; font-size: 13.5px; font-weight: 600; margin: 14px 0 6px; }
+  label small { font-weight: 400; color: var(--suave); }
+  .campo { width: 100%; padding: 9px 12px; border: 1px solid var(--borde); border-radius: 10px; background: var(--panel); }
+  textarea.campo { resize: vertical; min-height: 90px; }
+  .vacio { text-align: center; color: var(--suave); padding: 40px 0; }
+  .ayuda { background: var(--panel-2); border-radius: 12px; padding: 12px 14px; font-size: 14px; color: var(--suave); margin-bottom: 14px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+  .resultado { margin-top: 10px; font-size: 14px; }
+  #entrar { max-width: 380px; margin: 12vh auto 0; }
+  .aviso-flotante { position: fixed; left: 50%; bottom: 30px; transform: translateX(-50%); z-index: 5;
+    background: var(--texto); color: var(--fondo); padding: 8px 16px; border-radius: 10px; font-size: 14px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo" aria-hidden="true">FRC</div>
+  <h1>Panel de mentores</h1>
+  <a href="/">Volver al asistente</a>
+  <button class="boton" id="salir" type="button" hidden>Salir</button>
+</header>
+<main>
+  <form class="tarjeta" id="entrar">
+    <h2 style="margin:0 0 6px;font-size:20px">Acceso de mentores</h2>
+    <p style="margin:0;color:var(--suave);font-size:14px">Escribe la clave que aparece al arrancar el asistente,
+      o en <code>asistente_frc/equipo/clave_mentores.txt</code>.</p>
+    <label for="clave">Clave</label>
+    <input class="campo" id="clave" type="password" autocomplete="current-password" required>
+    <div class="acciones"><button class="boton primario" type="submit">Entrar</button></div>
+    <p class="resultado" id="error-clave" role="alert"></p>
+  </form>
+  <div id="panel" hidden>
+    <div class="pestanas" role="tablist">
+      <button type="button" role="tab" data-vista="pendientes" aria-selected="true">Pendientes</button>
+      <button type="button" role="tab" data-vista="revisadas" aria-selected="false">Revisadas</button>
+      <button type="button" role="tab" data-vista="verificadas" aria-selected="false">Respuestas verificadas</button>
+      <button type="button" role="tab" data-vista="nueva" aria-selected="false">Nueva respuesta</button>
+    </div>
+    <div id="vista"></div>
+  </div>
+</main>
+<script>
+let clave = sessionStorage.getItem("clave_mentores") || "";
+let datos = { opiniones: [], verificadas: [], utiles: 0 };
+let vista = "pendientes", borrador = null;
+const NOMBRES = { util: "Le sirvió", no_util: "No le sirvió", sugerencia: "Sugerencia" };
+
+function el(etiqueta, clase, texto) {
+  const e = document.createElement(etiqueta);
+  if (clase) e.className = clase;
+  if (texto !== undefined) e.textContent = texto;
+  return e;
+}
+function avisar(texto) {
+  const a = el("div", "aviso-flotante", texto);
+  a.setAttribute("role", "status");
+  document.body.appendChild(a);
+  setTimeout(() => a.remove(), 2200);
+}
+
+async function api(accion, extra = {}) {
+  const r = await fetch("/mentores", {
+    method: "POST", headers: { "Content-Type": "application/json", "X-Clave": clave },
+    body: JSON.stringify({ accion, ...extra }),
+  });
+  if (r.status === 403) { salir(); throw new Error("clave"); }
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
+async function cargar() {
+  datos = await api("listar");
+  const pendientes = datos.opiniones.filter(o => o.estado === "pendiente").length;
+  const pestanas = document.querySelectorAll(".pestanas button");
+  pestanas[0].textContent = `Pendientes (${pendientes})`;
+  pestanas[1].textContent = `Revisadas (${datos.opiniones.length - pendientes})`;
+  pestanas[2].textContent = `Respuestas verificadas (${datos.verificadas.length})`;
+  dibujar();
+}
+
+function mostrarPanel() {
+  document.getElementById("entrar").hidden = true;
+  document.getElementById("panel").hidden = false;
+  document.getElementById("salir").hidden = false;
+}
+function salir() {
+  clave = ""; sessionStorage.removeItem("clave_mentores");
+  document.getElementById("entrar").hidden = false;
+  document.getElementById("panel").hidden = true;
+  document.getElementById("salir").hidden = true;
+}
+
+function dato(caja, nombre, texto) {
+  if (!texto) return;
+  const p = caja.appendChild(el("div", "campo-dato"));
+  p.append(el("b", "", nombre + ": "), el("span", "texto", texto));
+}
+
+function tarjetaOpinion(o) {
+  const t = el("div", "tarjeta");
+  const meta = t.appendChild(el("div", "meta"));
+  meta.append(el("span", "insignia " + (o.valor === "sugerencia" ? "" : "mala"), NOMBRES[o.valor] || o.valor));
+  if (o.motivo) meta.append(el("span", "insignia", o.motivo));
+  if (o.estado !== "pendiente") meta.append(el("span", "insignia buena", o.estado === "resuelta" ? "Resuelta" : "Descartada"));
+  meta.append(el("span", "", o.fecha.replace("T", " ")));
+  if (o.pregunta) t.appendChild(el("div", "pregunta", o.pregunta));
+  dato(t, o.valor === "sugerencia" ? "Sugerencia" : "Comentario", o.comentario);
+  dato(t, "Respuesta esperada", o.esperada);
+  dato(t, "Dónde lo leyó", o.fuente);
+  if (o.respuesta && o.respuesta.trim()) {
+    const d = t.appendChild(el("details"));
+    d.append(el("summary", "", "Ver la respuesta que dio el asistente"), el("div", "texto", o.respuesta.trim()));
+  }
+  const acciones = t.appendChild(el("div", "acciones"));
+  const boton = (texto, clase, accion) => {
+    const b = acciones.appendChild(el("button", "boton " + clase, texto));
+    b.type = "button"; b.addEventListener("click", accion);
+  };
+  if (o.valor !== "sugerencia" && o.estado === "pendiente") {
+    boton("Escribir respuesta verificada", "primario", () => {
+      borrador = { preguntas: o.pregunta, respuesta: o.esperada, fuente: o.fuente, opinion: o.id };
+      cambiar("nueva");
+    });
+  }
+  const estado = async nuevo => { await api("estado", { id: o.id, estado: nuevo }); await cargar(); };
+  if (o.estado === "pendiente") {
+    boton("Marcar resuelta", "", () => estado("resuelta"));
+    boton("Descartar", "", () => estado("descartada"));
+  } else {
+    boton("Volver a pendientes", "", () => estado("pendiente"));
+  }
+  return t;
+}
+
+function tarjetaVerificada(v) {
+  const t = el("div", "tarjeta");
+  const meta = t.appendChild(el("div", "meta"));
+  meta.append(el("span", "insignia buena", "✔ Verificada"), el("span", "", `${v.autor} · ${v.fecha}`));
+  const chips = t.appendChild(el("div", "chips"));
+  v.preguntas.forEach(p => chips.appendChild(el("span", "insignia", p)));
+  t.appendChild(el("div", "texto", v.respuesta));
+  dato(t, "Fuente", v.fuente);
+  const acciones = t.appendChild(el("div", "acciones"));
+  const b = acciones.appendChild(el("button", "boton peligro", "Eliminar"));
+  b.type = "button";
+  b.addEventListener("click", async () => {
+    if (!confirm("¿Eliminar esta respuesta verificada? El asistente dejará de usarla.")) return;
+    await api("eliminar", { id: v.id }); avisar("Eliminada"); await cargar();
+  });
+  return t;
+}
+
+function vistaProbar(caja) {
+  const t = caja.appendChild(el("form", "tarjeta"));
+  t.appendChild(el("div", "pregunta", "Probar una pregunta"));
+  t.appendChild(el("div", "campo-dato", "Escribe una pregunta como la haría un estudiante y comprueba qué respuesta verificada encuentra."));
+  const campo = t.appendChild(el("input", "campo"));
+  campo.placeholder = "Por ejemplo: ¿cuál es el peso máximo del robot?"; campo.required = true;
+  const acciones = t.appendChild(el("div", "acciones"));
+  const b = acciones.appendChild(el("button", "boton", "Probar")); b.type = "submit";
+  const resultado = t.appendChild(el("div", "resultado"));
+  resultado.setAttribute("aria-live", "polite");
+  t.addEventListener("submit", async e => {
+    e.preventDefault();
+    const { hallada } = await api("probar", { pregunta: campo.value });
+    resultado.textContent = !hallada ? "No encuentra ninguna respuesta verificada: usará la documentación."
+      : `${hallada.segura ? "Responde solo con" : "Muestra como «pregunta parecida»"} la verificada de «${hallada.pregunta}» (parecido ${hallada.parecido}).`;
+  });
+}
+
+function vistaNueva(caja) {
+  const b = borrador || {};
+  borrador = null;
+  const ayuda = caja.appendChild(el("div", "ayuda"));
+  ayuda.textContent = "La respuesta se mostrará tal cual, con tu nombre, cuando alguien pregunte algo equivalente. " +
+    "Escribe varias formas de preguntar lo mismo (una por línea) para que la encuentre mejor. " +
+    "Comprueba el dato en la fuente oficial antes de guardarlo.";
+  const f = caja.appendChild(el("form", "tarjeta"));
+  const campo = (nombre, ayudaTexto, tipo, valor, requerido) => {
+    const l = f.appendChild(el("label", "", nombre + " "));
+    if (ayudaTexto) l.appendChild(el("small", "", ayudaTexto));
+    const c = f.appendChild(el(tipo, "campo"));
+    c.value = valor || ""; c.required = requerido;
+    l.htmlFor = c.id = "campo-" + nombre.split(" ")[0].toLowerCase();
+    return c;
+  };
+  const preguntas = campo("Preguntas", "(una por línea, hasta 10)", "textarea", b.preguntas, true);
+  const respuesta = campo("Respuesta", "(en español; el código, con 4 espacios de sangría)", "textarea", b.respuesta, true);
+  respuesta.style.minHeight = "160px";
+  const fuente = campo("Fuente", "(enlace o referencia exacta, p. ej. «Manual 2027, regla R104»)", "input", b.fuente, true);
+  const autor = campo("Tu nombre", "", "input", localStorage.getItem("autor_mentor"), true);
+  respuesta.maxLength = 4000; fuente.maxLength = 500; autor.maxLength = 80;
+  const acciones = f.appendChild(el("div", "acciones"));
+  const guardar = acciones.appendChild(el("button", "boton primario", "Guardar respuesta verificada"));
+  guardar.type = "submit";
+  f.addEventListener("submit", async e => {
+    e.preventDefault();
+    guardar.disabled = true;
+    localStorage.setItem("autor_mentor", autor.value.trim());
+    try {
+      await api("agregar", {
+        preguntas: preguntas.value.split("\n").map(p => p.trim()).filter(Boolean),
+        respuesta: respuesta.value, fuente: fuente.value, autor: autor.value, opinion: b.opinion || "",
+      });
+      avisar("Guardada. El asistente ya la usa.");
+      await cargar(); cambiar("verificadas");
+    } catch (error) { guardar.disabled = false; avisar("No se guardó. Revisa los campos."); }
+  });
+}
+
+function dibujar() {
+  const caja = document.getElementById("vista");
+  caja.replaceChildren();
+  if (vista === "nueva") return vistaNueva(caja);
+  if (vista === "verificadas") {
+    vistaProbar(caja);
+    if (!datos.verificadas.length) caja.appendChild(el("div", "vacio", "Aún no hay respuestas verificadas."));
+    [...datos.verificadas].reverse().forEach(v => caja.appendChild(tarjetaVerificada(v)));
+    return;
+  }
+  const lista = datos.opiniones.filter(o => (o.estado === "pendiente") === (vista === "pendientes")).reverse();
+  if (vista === "pendientes") {
+    const ayuda = caja.appendChild(el("div", "ayuda"));
+    const votos = datos.utiles + datos.opiniones.filter(o => o.valor === "no_util").length;
+    ayuda.textContent = `Respuestas marcadas como útiles: ${datos.utiles} de ${votos}. ` +
+      "Para cada respuesta mala, comprueba el dato en la fuente oficial y escribe la respuesta verificada, " +
+      "o márcala resuelta si ya se corrigió de otra forma.";
+  }
+  if (!lista.length) caja.appendChild(el("div", "vacio", vista === "pendientes" ? "No hay nada pendiente. 🎉" : "Nada revisado todavía."));
+  lista.forEach(o => caja.appendChild(tarjetaOpinion(o)));
+}
+
+function cambiar(nueva) {
+  vista = nueva;
+  document.querySelectorAll(".pestanas button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.vista === vista)));
+  dibujar();
+}
+document.querySelectorAll(".pestanas button").forEach(b => b.addEventListener("click", () => cambiar(b.dataset.vista)));
+document.getElementById("salir").addEventListener("click", salir);
+document.getElementById("entrar").addEventListener("submit", async e => {
+  e.preventDefault();
+  clave = document.getElementById("clave").value.trim();
+  try {
+    await cargar();
+    sessionStorage.setItem("clave_mentores", clave);
+    mostrarPanel();
+  } catch (error) {
+    document.getElementById("error-clave").textContent = "Clave incorrecta.";
+  }
+});
+if (clave) cargar().then(mostrarPanel).catch(() => {});
+</script>
+</body>
+</html>
+"""
+
 if __name__ == "__main__":
     print("Cargando modelos...", flush=True)
     with contextlib.redirect_stdout(sys.stderr):
-        Servidor.sesiones = Sesiones(Asistente())
+        base = Asistente()
+        Servidor.sesiones, Servidor.verificadas = Sesiones(base), base.verificadas
+    Servidor.clave = clave_mentores()
     try:
         servidor = ThreadingHTTPServer((DIRECCION, PUERTO), Servidor)
     except OSError as error:
@@ -777,6 +1189,7 @@ if __name__ == "__main__":
     servidor.daemon_threads = True
     print(f"En esta computadora: http://127.0.0.1:{PUERTO}")
     print(f"Desde la red privada: http://{ip_local()}:{PUERTO}")
+    print(f"Panel de mentores: /mentores (clave en {CLAVE})")
     print("Ctrl+C para terminar.", flush=True)
     try:
         servidor.serve_forever()

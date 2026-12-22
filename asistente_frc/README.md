@@ -10,7 +10,8 @@ python asistente_frc/descargar_modelo.py   # una vez: modelo para explicar (2.6 
 python asistente_frc/ejemplos.py           # una vez: código de GitHub (77 MB)
 python asistente_frc/asistente.py          # conversar en la terminal
 python asistente_frc/web.py                # o en el navegador: http://127.0.0.1:8001
-python asistente_frc/opiniones.py          # respuestas marcadas como "No me sirvió"
+python asistente_frc/opiniones.py          # opiniones de la página web
+python asistente_frc/verificadas.py        # respuestas verificadas por los mentores
 ```
 
 Necesita también el chat entrenado de [`chat_transformer`](../chat_transformer/README.md). Sin el modelo de explicaciones también funciona, pero muestra solo el texto original.
@@ -49,13 +50,13 @@ El buscador combina dos métodos:
 - Arriba se elige el lenguaje del código y si se explica en español. Las fuentes aparecen como tarjetas con enlace, el código tiene un botón para copiarlo y los ejemplos de GitHub se abren con un clic.
 - Se adapta al modo claro u oscuro del dispositivo y funciona en el celular. No usa recursos de internet: todo se sirve desde esta computadora.
 - La respuesta aparece mientras se escribe. Como todo corre en la CPU, se responde a una persona a la vez; las demás ven "Esperando turno".
-- No tiene contraseña: cualquiera en la misma red puede usarla. No la abras a internet.
+- El asistente no tiene contraseña: cualquiera en la misma red puede usarlo. Solo el panel de mentores pide clave. No lo abras a internet: además de la seguridad, la licencia de CTRE no permite publicar las explicaciones.
 
 ### Opiniones
 
-Debajo de cada respuesta aparece "¿Te sirvió?" con dos botones. "Sí" guarda solo la pregunta. "No" pide elegir un motivo (datos incorrectos, no respondió lo que pregunté, fuentes equivocadas, incompleta, el código no sirve u otro) y un comentario opcional. El botón "Sugerencias" de la cabecera recoge ideas sobre el asistente en general.
+Debajo de cada respuesta aparece "¿Te sirvió?" con dos botones. "Sí" guarda solo la pregunta. "No" pide elegir un motivo (datos incorrectos, no respondió lo que pregunté, fuentes equivocadas, incompleta, el código no sirve u otro) y, de forma opcional, un comentario, la respuesta que se esperaba y dónde se leyó. El botón "Sugerencias" de la cabecera recoge ideas sobre el asistente en general.
 
-Todo se guarda en `salida/opiniones.jsonl`, en esta computadora y sin decir quién escribió. Para revisarlo:
+Todo se guarda en `equipo/opiniones.jsonl`, en esta computadora y sin decir quién escribió. Se revisa en el panel de mentores o en la terminal:
 
 ```bash
 python asistente_frc/opiniones.py           # resumen, respuestas malas y sugerencias
@@ -63,6 +64,38 @@ python asistente_frc/opiniones.py --todas   # también las respuestas útiles
 ```
 
 El resumen da el porcentaje de respuestas útiles y los motivos más frecuentes: sirve para decidir qué corregir primero.
+
+### Panel de mentores y respuestas verificadas
+
+En `http://<dirección>:8001/mentores` (enlace "Mentores" al pie de la página). Pide una clave que se crea sola al primer arranque, en `asistente_frc/equipo/clave_mentores.txt`; la terminal dice dónde está. Compártela solo con los mentores. Para cambiarla, borra el archivo y reinicia `web.py`.
+
+| Pestaña | Para qué |
+|---|---|
+| Pendientes | Respuestas marcadas como malas y sugerencias, con lo que esperaba quien preguntó |
+| Revisadas | Las resueltas o descartadas; se pueden reabrir |
+| Respuestas verificadas | Las escritas por mentores, y un cuadro para probar qué pregunta encuentra cada una |
+| Nueva respuesta | Escribir una respuesta verificada; desde una opinión se rellena sola |
+
+**Cómo corregir una respuesta mala:**
+
+1. Lee la pregunta, lo que respondió el asistente y lo que esperaba quien preguntó.
+2. **Comprueba el dato en la fuente oficial.** Lo que escribe un estudiante es una pista, no la verdad.
+3. Pulsa "Escribir respuesta verificada". Pon varias formas de hacer la pregunta (una por línea), la respuesta en español, la fuente exacta y tu nombre. Al guardar, la opinión queda resuelta.
+4. Prueba en "Respuestas verificadas" cómo la preguntaría un estudiante.
+
+Si el problema es del buscador o del modelo y no de un dato concreto (por ejemplo, siempre falla con un producto), márcala resuelta cuando se corrija el código.
+
+**Cómo las usa el asistente:** antes de buscar en la documentación, compara la pregunta con las verificadas usando el mismo modelo de búsqueda.
+
+- Si se parecen mucho (0,96 o más), muestra la respuesta del mentor **tal cual, sin pasarla por Gemma**, con su nombre, la fecha y la fuente.
+- Si se parecen bastante (0,92 a 0,96), la muestra como "respuesta verificada para una pregunta parecida", con la pregunta a la que responde, y después lo que dice la documentación.
+- Nunca usa la de otro producto: una respuesta sobre el Talon FX no sale para el SPARK MAX.
+
+Los umbrales salen de 17 pares de preguntas de prueba: ninguno los separa perfectamente, por eso conviene escribir varias formas de preguntar. `python asistente_frc/verificadas.py` comprueba que cada forma encuentre su propia respuesta.
+
+Las respuestas verificadas sirven también para lo que no está en la documentación: datos del robot del equipo (IDs de CAN, puertos) o, cuando salga, el manual del juego.
+
+La carpeta `equipo/` (clave, opiniones y respuestas verificadas) no se sube a Git: es del equipo y las respuestas pueden resumir documentación con licencia restrictiva. **Haz copia de esa carpeta**: no se puede regenerar.
 
 ### Preguntas seguidas
 
