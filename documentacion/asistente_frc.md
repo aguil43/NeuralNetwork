@@ -15,13 +15,14 @@ Este módulo es un asistente de consola para FIRST Robotics Competition. Cada me
 | `buscador.py` | 334 | Búsqueda por significado, BM25 y fusión RRF. Ejemplos de código por página. | No (lo usan los demás) |
 | `explicador.py` | 213 | Explicación con Gemma, comprobación de respaldo y tablas originales. | No |
 | `ejemplos.py` | 282 | Descarga 18 proyectos de GitHub y busca archivos de código. | Sí: `python asistente_frc/ejemplos.py` (opcional) |
-| `asistente.py` | 331 | Bucle de consola y decisión del destino. | Sí: `python asistente_frc/asistente.py` |
+| `asistente.py` | 341 | Bucle de consola y decisión del destino. | Sí: `python asistente_frc/asistente.py` |
 | `descargar_modelo.py` | 36 | Descarga el GGUF de Gemma (2,6 GB) y comprueba su SHA-256. | Sí (opcional) |
 | `evaluar_buscador.py` | 119 | Preguntas de prueba con la página correcta esperada. | Sí |
 | `evaluar_codigo.py` | 41 | Comprueba de qué página sale el código al pedir un ejemplo. | Sí |
 | `evaluar_seguidas.py` | 61 | Casos de preguntas seguidas con la pregunta completa esperada. | Sí |
-| `web.py` | 784 | Página web para la red privada. | Sí: `python asistente_frc/web.py` |
-| `opiniones.py` | 73 | Guarda y resume las opiniones de la página: útil, no útil (con motivo) y sugerencias. | Sí |
+| `web.py` | 1197 | Página web para la red privada. | Sí: `python asistente_frc/web.py` |
+| `verificadas.py` | 126 | Respuestas verificadas por los mentores: guardarlas, buscarlas y mostrarlas. | Sí: `python asistente_frc/verificadas.py` (comprobación) |
+| `opiniones.py` | 105 | Guarda y resume las opiniones de la página: útil, no útil (con motivo) y sugerencias. | Sí |
 | `evaluar_explicaciones.py` | 32 | Imprime explicaciones de 12 preguntas para revisarlas a mano. | Sí |
 | `salida/` | - | Índices y vectores generados (ver la sección de datos). | - |
 
@@ -33,6 +34,8 @@ Este módulo es un asistente de consola para FIRST Robotics Competition. Cada me
 Asistente.responder(texto)
  |
  |-- completar(texto): si depende de la pregunta anterior, Gemma la completa
+ |
+ |-- Verificadas.buscar(texto): si una respuesta de mentor es casi igual (>= 0.96), se muestra y termina
  |
  |-- ¿Menciona "github", o pide código y además menciona equipos, fabricantes, oficial, proyectos...?
  |     y existe el índice de GitHub -> responder_con_github(texto) -> BuscadorEjemplos.buscar -> ver -> explicar
@@ -48,6 +51,7 @@ Asistente.responder(texto)
  |       7. una sección por resultado; el último puesto puede ser un vecino de la misma página
  |     reglas de destino (ver abajo)
  |
+ |-- (si había una verificada parecida, 0.92-0.96, se muestra antes de lo siguiente salvo en charla)
  |-- destino "charla"        -> chat.responder (mini-GPT)
  |-- destino "desconocido"   -> mensaje fijo
  |-- pregunta de reglamento  -> remite al manual oficial (ver "Reglamento")
@@ -476,7 +480,10 @@ Sin funciones. Lista `PREGUNTAS` con 12 preguntas. Para cada una, llama a `decid
 | `salida/vectores_ejemplos.npy` (2,2 MB) | `ejemplos.py` | `ejemplos.py` | Matriz (K, d) |
 | `salida/evaluacion.txt` | (no lo escribe el código) | - | Salida de `evaluar_buscador.py` |
 | `salida/explicaciones.txt`, `seguidas.txt`, `codigo.txt` | (redirigidos a mano) | - | Salidas de `evaluar_explicaciones.py`, `evaluar_seguidas.py` y `evaluar_codigo.py` |
-| `salida/opiniones.jsonl` | `opiniones.guardar` | `opiniones.py` | Una opinión por línea (JSON) |
+| `equipo/opiniones.jsonl` | `opiniones.guardar` | `opiniones.py`, panel de mentores | Una opinión por línea (JSON) |
+| `equipo/estados.json` | `opiniones.marcar` | `opiniones.leer` | Estado de revisión de cada opinión |
+| `equipo/verificadas.json` | `Verificadas.guardar` | `verificadas.py` | Respuestas verificadas (JSON) |
+| `equipo/clave_mentores.txt` | `web.clave_mentores` | `web.py` | Clave del panel de mentores |
 | `salida/web.log` | (redirigido a mano) | - | Mensajes de `web.py` |
 
 Los tamaños son los que muestra `ls -lh`. No se abrieron los archivos JSON ni NPY.
@@ -586,7 +593,7 @@ Limitaciones: no tiene autenticación, así que cualquiera en la red puede usarl
 
 `POST /opinion` recibe JSON `{"valor", "pregunta", "respuesta", "motivo", "comentario"}`. `valor` es `util`, `no_util` o `sugerencia` (`opiniones.VALORES`); `motivo`, vacío o uno de `opiniones.MOTIVOS`, que debe coincidir con `MOTIVOS` de la página. Una sugerencia exige comentario; las otras, pregunta. Si algo no cumple, responde 400.
 
-`opiniones.guardar` añade una línea a `salida/opiniones.jsonl`; de una respuesta útil no guarda el texto. `MAX_RESPUESTA` (20 000 caracteres) y `MAX_ARCHIVO` (20 MB) limitan el tamaño. `leer()` acepta también las líneas antiguas, sin `valor`. Ejecutado como programa, muestra las respuestas malas y las sugerencias (con `--todas`, también las útiles) y un resumen con el porcentaje de útiles y los motivos más frecuentes.
+Además acepta `esperada` (2000 caracteres) y `fuente` (500). `opiniones.guardar` añade una línea a `equipo/opiniones.jsonl`, con un `id` al azar; de una respuesta útil no guarda el texto. `MAX_RESPUESTA` (20 000 caracteres) y `MAX_ARCHIVO` (20 MB) limitan el tamaño. `leer()` acepta también las líneas antiguas, sin `valor` ni `id`, y añade el `estado` de `equipo/estados.json` (`marcar(id, estado)` lo cambia). Ejecutado como programa, muestra las respuestas malas y las sugerencias (con `--todas`, también las útiles) y un resumen con el porcentaje de útiles y los motivos más frecuentes.
 
 ## Preguntas seguidas
 
@@ -601,9 +608,38 @@ Si el texto ya nombra un producto o pide código de un tema concreto, no se comp
 
 `evaluar_seguidas.py` comprueba 27 casos.
 
+## verificadas.py
+
+Respuestas escritas por los mentores. Se guardan en `equipo/verificadas.json` (lista JSON, escrita a un `.tmp` y renombrada para no dejarla a medias).
+
+| Elemento | Descripción |
+|---|---|
+| `SEGURA = 0.96`, `PARECIDA = 0.92` | Umbrales de parecido coseno entre preguntas (e5, prefijo `query` en ambas). Medidos con 17 pares: las paráfrasis dieron 0.84-0.99 y las preguntas distintas 0.83-0.94. |
+| `Verificadas(codificar)` | Carga el archivo y vectoriza cada forma de preguntar. `indice` = `(vectores, dueños, textos)`, que se reemplaza de una vez al cambiar. |
+| `agregar(preguntas, respuesta, fuente, autor, opinion="")` | Añade una entrada con `id` al azar y fecha. `opinion` es la opinión que resuelve. |
+| `eliminar(id)` | `True` si existía. |
+| `buscar(pregunta)` | `(entrada, pregunta parecida, parecido, segura)` o `None`. Recorre de mayor a menor parecido desde `PARECIDA` y salta las de otro conjunto de `productos()`. |
+| `mostrar(entrada, pregunta_parecida=None)` | Imprime la respuesta tal cual, el autor, la fecha y la fuente con el formato de "Fuentes" (la página lo convierte en tarjeta). |
+
+Ejecutado como programa, lista las respuestas y comprueba que cada forma de preguntar encuentre la suya.
+
+## Panel de mentores (`/mentores`)
+
+`GET /mentores` da `PAGINA_MENTORES`. `POST /mentores` recibe JSON `{"accion": ...}` con la cabecera `X-Clave`; se compara con `hmac.compare_digest` y, si no coincide, espera 1 s y responde 403. La clave está en `equipo/clave_mentores.txt` (`clave_mentores()` la crea al azar con permisos 600).
+
+| Acción | Datos | Respuesta |
+|---|---|---|
+| `listar` | - | Opiniones no útiles y sugerencias con su `estado`, número de útiles y respuestas verificadas |
+| `estado` | `id`, `estado` (`pendiente`, `resuelta`, `descartada`) | Guarda en `equipo/estados.json` |
+| `agregar` | `preguntas` (hasta 10), `respuesta` (4000), `fuente` (500), `autor` (80), `opinion` | La entrada creada; marca la opinión como resuelta |
+| `eliminar` | `id` | 200 o 404 |
+| `probar` | `pregunta` | Qué respuesta verificada encuentra, su parecido y si es segura |
+
+La página guarda la clave en `sessionStorage` y el nombre del mentor en `localStorage`.
+
 ## Reglamento
 
-Si la pregunta cumple `REGLAMENTO` (peso o medidas máximas del robot, reglas del juego), `responder` remite al manual oficial sin generar una explicación. Otras fuentes dan valores típicos que se podrían confundir con el límite. Cuando se añada el manual del juego hay que quitar esta regla.
+Si la pregunta cumple `REGLAMENTO` (peso o medidas máximas del robot, reglas del juego) y no hay una respuesta verificada, `responder` remite al manual oficial sin generar una explicación. Otras fuentes dan valores típicos que se podrían confundir con el límite. Cuando se añada el manual del juego hay que quitar esta regla.
 
 ## evaluar_codigo.py
 
