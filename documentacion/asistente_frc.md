@@ -21,7 +21,7 @@ Este módulo es un asistente de consola para FIRST Robotics Competition. Cada me
 | `evaluar_codigo.py` | 41 | Comprueba de qué página sale el código al pedir un ejemplo. | Sí |
 | `evaluar_seguidas.py` | 61 | Casos de preguntas seguidas con la pregunta completa esperada. | Sí |
 | `web.py` | 784 | Página web para la red privada. | Sí: `python asistente_frc/web.py` |
-| `opiniones.py` | 73 | Guarda y muestra las respuestas marcadas como "No me sirvió". | Sí |
+| `opiniones.py` | 73 | Guarda y resume las opiniones de la página: útil, no útil (con motivo) y sugerencias. | Sí |
 | `evaluar_explicaciones.py` | 32 | Imprime explicaciones de 12 preguntas para revisarlas a mano. | Sí |
 | `salida/` | - | Índices y vectores generados (ver la sección de datos). | - |
 
