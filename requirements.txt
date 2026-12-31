@@ -9,6 +9,7 @@ tokenizers==0.23.3
 # Asistente de FRC y corpus técnico
 transformers==5.27.1
 beautifulsoup4==4.15.0
+pypdf==7.4.2
 pyarrow==26.0.1
 # Explicaciones en español; se compila al instalarse (necesita gcc, g++ y make)
 llama-cpp-python==0.3.38

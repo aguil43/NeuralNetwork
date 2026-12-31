@@ -154,23 +154,40 @@ Se revisaron la licencia y el `robots.txt` de cada sitio en diciembre de 2026.
 
 | Fuente | Fragmentos | Permiso | Cubre sobre todo |
 |---|---|---|---|
-| [WPILib 2026](https://docs.wpilib.org/en/stable/) | 2562 | CC BY 4.0 | Programación y electrónica |
+| [WPILib 2027](https://docs.wpilib.org/en/stable/) y [frcdocs](https://frcdocs.wpilib.org/en/stable/) | 2193 | CC BY 4.0 | Programación, electrónica y Systemcore |
+| [West Coast Products](https://docs.wcproducts.com/) | 2800 | `robots.txt` autoriza búsqueda, uso y entrenamiento de IA | Mecánica: cajas de engranes, swerve, estructura, GreyT |
 | [REV Robotics](https://docs.revrobotics.com/) | 1935 | `robots.txt` autoriza búsqueda, uso y entrenamiento de IA | Motores, controladores y estructura |
 | [Game Manual 0](https://gm0.org/) | 627 | CC BY-NC 2.0, **sin uso comercial** | Mecánica y diseño |
 | [PhotonVision](https://docs.photonvision.org/) | 316 | GPL-3.0 | Visión |
 | [CTR Electronics, Phoenix 6](https://v6.docs.ctr-electronics.com/en/stable/) | 419 | CC BY-NC-ND 4.0, **sin uso comercial ni publicar adaptaciones** | Kraken, Talon FX, CANcoder, Pigeon 2, CANivore |
 | [PathPlanner](https://pathplanner.dev/) | 84 | MIT | Trayectorias y autónomos |
 | [LimelightHelpers](https://github.com/LimelightVision/limelightlib-wpijava) | 84 | MIT | Métodos de la biblioteca de Limelight |
+| [Glosario de LearnFRC](https://github.com/kidflash2jahaan/LearnFRC) | 73 | CC BY-NC-SA 4.0, **sin uso comercial; las adaptaciones con la misma licencia** | Términos, incluidos los premios |
+| `Documentos del equipo` | los que añadas | los que descargues a mano | Manual del juego, guías de premios |
 
 **Importante:** la licencia de CTRE permite usar su documentación y adaptarla en privado, pero no publicar adaptaciones. Las explicaciones en español podrían considerarse una. Por eso este asistente es para uso interno del equipo: no lo abras a internet ni publiques el índice de `salida/`. Esto es una lectura de la licencia, no un consejo legal; ante la duda, pregunta a CTRE.
 
-Cuando existe traducción oficial de WPILib al español, se muestra esa versión (791 fragmentos). El resto del texto original está en inglés.
+Cuando existe traducción oficial de WPILib al español, se muestra esa versión (258 fragmentos; las traducciones aún no alcanzan a la documentación de 2027). El resto del texto original está en inglés.
 
 **Fuentes descartadas:**
 
 - **Documentación web de Limelight**: no indica una licencia. El asistente solo enlaza a su búsqueda. De Limelight se usa la biblioteca, que es MIT.
 - **Chief Delphi**: su `robots.txt` indica `ai-train=no`. El asistente solo enlaza a la búsqueda del foro, sin copiar mensajes.
-- **FRCDesign.org**: no indica una licencia. Haría falta pedir permiso.
+- **FRCDesign.org** y **The Thrifty Bot**: no indican una licencia. Haría falta pedir permiso.
+- **AndyMark**: su `robots.txt` indica `ai-train=no`.
+- **Onshape** (guías y ayuda): sus términos de uso prohíben el acceso automático y la minería de datos.
+- **Lecciones de LearnFRC**: el texto es CC BY-NC-SA 4.0, pero los términos del sitio prohíben el scraping y las lecciones solo están en la web. Se usa el glosario, que está en su repositorio de GitHub. Para las lecciones habría que pedir al autor una copia o permiso.
+- **firstinspires.org** (premios, recursos): sus términos prohíben robots y descargas automáticas; permiten descargar a mano para uso personal y no comercial. Esos documentos pueden ir en la carpeta de documentos del equipo.
+
+### Documentos del equipo
+
+Para añadir algo descargado a mano (el manual del juego, las guías de premios de FIRST...), ponlo en `datos/frc/Documentos del equipo/` y vuelve a ejecutar `indexar.py`. Admite PDF, HTML, Markdown y texto. Un archivo opcional `fuentes.txt` da a cada uno su nombre y la dirección de origen, para que la respuesta enlace a ella:
+
+```
+manual-2027.pdf | Manual del juego 2027 | https://...
+```
+
+Sin dirección, la fuente se cita con el nombre del archivo, sin enlace. Si el nombre de un documento incluye "manual", las preguntas de reglamento dejan de remitir al manual oficial y se buscan en él. Revisa que tengas permiso para usar cada documento y no lo publiques: la carpeta `datos/` no se sube a GitHub.
 
 ## Resultados
 
@@ -184,9 +201,11 @@ Cuando existe traducción oficial de WPILib al español, se muestra esa versión
 | Temas ajenos que no responde como técnicos | 10 de 10 |
 | Charla reconocida | 10 de 10 |
 
+Con la documentación de 2027 se cambiaron tres preguntas que hablaban del roboRIO (ahora Systemcore) y se aceptan las páginas que se movieron.
+
 **Ninguna de estas cifras es independiente**: los tres grupos sirvieron para ajustar el buscador. La única medida con preguntas nuevas fue la primera del segundo grupo, **12 de 16**, con una versión anterior. Con preguntas reales conviene esperar algo más cercano a esa cifra.
 
-`python asistente_frc/evaluar_codigo.py` comprueba de qué página sale el código al pedir un ejemplo: 15 de 16, también con casos usados para ajustarlo.
+`python asistente_frc/evaluar_codigo.py` comprueba de qué página sale el código al pedir un ejemplo: 16 de 16, también con casos usados para ajustarlo.
 
 `python asistente_frc/evaluar_seguidas.py` mide las preguntas seguidas con 27 casos: acierta 27 de 27. Parte de esos casos sirvieron para ajustarlo.
 
@@ -201,5 +220,7 @@ Durante el desarrollo cometió errores serios, como dar a un motor el torque de 
 - Con Phoenix 6, PathPlanner y Limelight todavía falla en algunos temas. Por ejemplo, no explica cómo conectar un CANcoder a un Kraken ni cómo actualizar el firmware de un Kraken.
 - Game Manual 0 está pensado para FTC. Sus principios mecánicos sirven, pero los tamaños, materiales y reglas pueden ser distintos en FRC.
 - No incluye el manual del juego. Si preguntas por el peso o las medidas máximas del robot, o por el reglamento, te remite al manual oficial. **Comprueba siempre las reglas oficiales vigentes**.
-- La documentación de WPILib es la de 2026. La temporada 2027 cambia el sistema de control.
+- La documentación de WPILib es la de 2027 (Systemcore). Los proyectos de GitHub y parte de los fabricantes siguen siendo de 2026.
+- La documentación de WCP es mucha y a veces tapa a Game Manual 0 en preguntas generales de mecánica ("¿cómo armo un elevador?" responde con el elevador de WCP).
+- Los premios solo se cubren con el glosario de LearnFRC: definiciones breves, no los requisitos de cada premio.
 - Antes de conectar electrónica, verifica los datos en la página original.

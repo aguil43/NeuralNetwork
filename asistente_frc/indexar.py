@@ -20,16 +20,18 @@ import fuentes
 from buscador import (FRAGMENTOS, SALIDA, VECTORES, VECTORES_CHARLA, Codificador,
                       frases_de_charla, texto_indexable)
 
-VERSION = "2026"  # "stable" cambia cada temporada: se comprueba al indexar
+VERSION = "2027"  # "stable" cambia cada temporada: se comprueba al indexar
 MAX_PALABRAS = 180
 OMITIR = re.compile(
     r"/(404|genindex|search)\.html$"
     r"|docs/migration/"  # guía de Phoenix 5 a 6: mezcla código obsoleto
-    r"|frc-kickoff-concepts/20\d\d/game-breakdown")  # reglas de temporadas pasadas
+    r"|frc-kickoff-concepts/20\d\d/game-breakdown"  # reglas de temporadas pasadas
+    r"|wcproducts\.com/.*kit-contents")  # listas de piezas: solo números de catálogo
 # En esta página, los datos del NEO 2.0 aparecen sin decir de qué motor son. La
 # página propia del NEO 2.0 los da bien.
 AMBIGUOS = {("ion-build/motion/neo-brushless-motors", "NEO Brushless Motors > Motor Specifications")}
-PREFIJOS = {"CTR Electronics (CC BY-NC-ND)": "Phoenix 6 > ", "PathPlanner": "PathPlanner > "}
+PREFIJOS = {"CTR Electronics (CC BY-NC-ND)": "Phoenix 6 > ", "PathPlanner": "PathPlanner > ",
+            "West Coast Products": "WCP > "}
 TRADUCCIONES = "https://codeload.github.com/wpilibsuite/wpilib-docs-translations/tar.gz/refs/heads/main"
 
 
@@ -244,6 +246,28 @@ def fragmentar_java(fuente, url, codigo):
                "codigo": [["Java", firma]]}
 
 
+def fragmentar_texto(fuente, url, contenido):
+    """Texto sin formato (un PDF o una página guardada a mano), por párrafos."""
+    titulo, texto = contenido
+    # Los PDF cortan las líneas a mitad de frase: se juntan hasta un punto final.
+    parrafos, actual = [], []
+    for linea in texto.split("\n"):
+        linea = " ".join(linea.split())
+        if not linea:
+            if actual:
+                parrafos.append(" ".join(actual))
+                actual = []
+            continue
+        actual.append(linea)
+        if re.search(r"[.:;!?]$", linea):
+            parrafos.append(" ".join(actual))
+            actual = []
+    if actual:
+        parrafos.append(" ".join(actual))
+    base = {"fuente": fuente, "ruta": titulo, "url": url}
+    yield from agrupar(base, [("texto", p, "") for p in parrafos if len(p.split()) > 1])
+
+
 def limpiar_md(linea):
     linea = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", linea)
     linea = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", linea)
@@ -256,13 +280,14 @@ def limpiar_md(linea):
 if __name__ == "__main__":
     fuentes.descargar()
     traducciones = leer_traducciones()
-    fragmentos, traducidos = [], 0
+    fragmentos, traducidos, temporada = [], 0, False
     for fuente, url, formato, contenido in fuentes.leer():
         if OMITIR.search(url):
             continue
-        if fuente == "WPILib" and VERSION not in contenido:
-            sys.exit(f"La documentación de WPILib descargada no parece ser la {VERSION}.")
-        fragmentar = {"html": fragmentar_html, "md": fragmentar_md, "java": fragmentar_java}[formato]
+        # Solo el menú dice la temporada ("2027 Overview"), y no en todas las páginas.
+        temporada = temporada or (fuente == "WPILib" and f"{VERSION} Overview" in contenido)
+        fragmentar = {"html": fragmentar_html, "md": fragmentar_md, "java": fragmentar_java,
+                      "texto": fragmentar_texto}[formato]
         for f in fragmentar(fuente, url, contenido):
             # "Build an Auto" o "Configuration" no dicen de qué programa se trata.
             f["ruta"] = PREFIJOS.get(fuente, "") + f["ruta"]
@@ -277,6 +302,8 @@ if __name__ == "__main__":
                     f["espanol"] = "\n".join(e or p for p, e in zip(parrafos, espanol))
                     traducidos += 1
             fragmentos.append(f)
+    if not temporada:
+        sys.exit(f"La documentación de WPILib descargada no parece ser la {VERSION}.")
     # Quita textos repetidos entre páginas.
     unicos = list({(f["ruta"], f["texto"], str(f["codigo"])): f for f in fragmentos}.values())
     for nombre in dict.fromkeys(f["fuente"] for f in unicos):

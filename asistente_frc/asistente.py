@@ -162,6 +162,10 @@ class Asistente:
         self.anterior, self.ejemplos, self.pregunta = [], [], ""
         self.previa = ""  # última pregunta técnica, ya completa
         self.verificadas = verificadas.Verificadas(self.buscador.codificar)
+        # Con el manual del juego entre los documentos del equipo, las preguntas de
+        # reglamento se responden con él en vez de remitir al manual.
+        self.hay_manual = any(f["fuente"] == "Documentos del equipo" and re.search(r"manual", f["ruta"], re.I)
+                              for f in self.buscador.fragmentos)
 
     def orden(self, texto):
         partes = texto[1:].lower().split()
@@ -257,7 +261,7 @@ class Asistente:
             self.historial.append(
                 self.chat.responder(self.modelo, self.tokenizador, self.historial))
             print(f"Neurona: {self.historial[-1]}\n")
-        elif REGLAMENTO.search(texto):
+        elif REGLAMENTO.search(texto) and not self.hay_manual:
             # Otras fuentes dan pesos o medidas típicas, que no son el límite oficial.
             print("Neurona: Eso lo fija el manual del juego de cada temporada, que todavía no está "
                   "entre mis fuentes. Consúltalo en el manual oficial de FIRST.\n")

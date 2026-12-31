@@ -93,7 +93,7 @@ Después de `decidir`, si el destino es `charla` pero el texto contiene la palab
 
 ## fuentes.py
 
-Descarga solo de sitios que permiten su uso. El docstring indica la licencia y el `robots.txt` revisados en diciembre de 2026. Quedan fuera Chief Delphi (`ai-train=no`) FRCDesign.org y la documentación web de Limelight (sin licencia indicada).
+Descarga solo de sitios que permiten su uso. El docstring indica la licencia y el `robots.txt` revisados en diciembre de 2026. Quedan fuera Chief Delphi y AndyMark (`ai-train=no`), FRCDesign.org, The Thrifty Bot y la documentación web de Limelight (sin licencia indicada), Onshape (sus términos prohíben el acceso automático), las lecciones de LearnFRC (los términos prohíben el scraping; se usa su glosario de GitHub) y firstinspires.org (prohíbe descargas automáticas).
 
 ### Constantes
 
@@ -101,10 +101,11 @@ Descarga solo de sitios que permiten su uso. El docstring indica la licencia y e
 |---|---|---|
 | `DATOS` | `<raíz>/datos/frc` | Carpeta de descargas. |
 | `PAUSA` | `0.3` | Segundos entre páginas. |
-| `WPILIB` | `https://docs.wpilib.org/en/stable/` | Documentación en HTML. |
-| `WPILIB_ZIP` | `https://docs.wpilib.org/_/downloads/en/stable/htmlzip/` | Copia completa en ZIP (unos 100 MB). |
+| `WPILIB` | dict: archivo -> (dirección, ZIP) | `wpilib-2027.zip` (docs.wpilib.org, software) y `frcdocs-2027.zip` (frcdocs.wpilib.org: hardware, Systemcore, primeros pasos). |
 | `REV` | `https://docs.revrobotics.com/` | Documentación de REV, en Markdown. |
-| `REV_SECCIONES` | tupla de prefijos (`ion-build/`, `ion-control/`, `brushless/`, `revlib/`, `frc-kickoff-concepts/`, `rev-crossover-products/`, `docs/ion/`) | Secciones de REV que se descargan. |
+| `GITBOOK` | dict: nombre -> (dirección, mapa del sitio, secciones o `None`) | "REV Robotics" (solo `ion-build/`, `ion-control/`, `brushless/`, `revlib/`, `frc-kickoff-concepts/`, `rev-crossover-products/`, `docs/ion/`) y "West Coast Products" (`https://docs.wcproducts.com/welcome/`, todo). |
+| `LEARNFRC` | (repositorio, commit) | Glosario de LearnFRC en un commit fijo. |
+| `DOCUMENTOS` | `datos/frc/Documentos del equipo` | Archivos descargados a mano. |
 | `SPHINX` | dict: nombre -> (dirección, regex de páginas que se omiten) | "Game Manual 0" (`https://gm0.org/en/latest/`) "PhotonVision" (`https://docs.photonvision.org/en/latest/`) y "CTR Electronics (CC BY-NC-ND)" (`https://v6.docs.ctr-electronics.com/en/stable/`). |
 
 ### Funciones
@@ -113,8 +114,10 @@ Descarga solo de sitios que permiten su uso. El docstring indica la licencia y e
 |---|---|---|---|
 | `bajar(url)` | `url` | `bytes` | Pedido con `User-Agent: proyecto-educativo-frc/1.0` y tiempo límite de 60 s. |
 | `bajar_paginas(carpeta, paginas)` | carpeta; dict `{nombre: url}` | `None` | Descarga cada página que no exista. Si hay error de red, imprime un aviso y sigue. Espera `PAUSA` entre pedidos. |
-| `descargar()` | ninguno | `None` | (1) ZIP de WPILib en `wpilib-2026.zip`. (2) REV: lee `sitemap.xml`, sigue los mapas y baja las páginas de `REV_SECCIONES` con extensión `.md`. El nombre de archivo cambia `/` por `__`. (3) Sitios Sphinx: lee la lista `docnames` de `searchindex.js`. (4) `bajar_pathplanner`: Markdown del repositorio, en un commit fijo. (5) `bajar_limelight`: `LimelightHelpers.java`, en un commit fijo. Cada fuente terminada deja un archivo `.completa` en su carpeta, así que añadir una no obliga a repetir las demás. |
-| `leer()` | ninguno | generador de `(fuente, dirección, formato, contenido)` | WPILib: entradas `.html` de `docs/` excepto `docs/contributing/`, `docs/legal/` y `docs/beta/`. REV y PathPlanner: `.md`. Sitios Sphinx: `.html`. Limelight: `LimelightHelpers.java`, formato `"java"`. El orden es alfabético. |
+| `descargar()` | ninguno | `None` | (1) Los dos ZIP de `WPILIB`. (2) `bajar_gitbook` (REV y WCP): lee el mapa del sitio, sigue los mapas y baja cada página con extensión `.md`. El nombre de archivo cambia `/` por `__`. (3) Sitios Sphinx: lee la lista `docnames` de `searchindex.js`. (4) `bajar_pathplanner`: Markdown del repositorio, en un commit fijo. (5) `bajar_limelight`: `LimelightHelpers.java`, en un commit fijo. (6) `bajar_learnfrc`: `glossary-data.ts`. Cada fuente terminada deja un archivo `.completa` en su carpeta, así que añadir una no obliga a repetir las demás. |
+| `leer()` | ninguno | generador de `(fuente, dirección, formato, contenido)` | WPILib: entradas `.html` de `docs/` excepto `docs/contributing/`, `docs/legal/` y `docs/beta/`; omite las páginas de redirección (`http-equiv="refresh"`) y las rutas ya leídas del primer ZIP. REV, WCP y PathPlanner: `.md` (omite las "Page Not Found" de GitBook). LearnFRC: un fragmento de formato `"texto"` por término, con `glosario_learnfrc`. Al final, `leer_documentos()`. Sitios Sphinx: `.html`. Limelight: `LimelightHelpers.java`, formato `"java"`. El orden es alfabético. |
+
+| `leer_documentos()` | ninguno | generador | Lee `DOCUMENTOS`: PDF (con `pypdf`, una entrada por página, dirección `#page=N`), HTML (sin menús ni scripts), Markdown y texto. `fuentes.txt` da título y dirección: `archivo | título | url`. Sin dirección usa `documento:<archivo>`. |
 
 Bloque principal: llama a `descargar()`.
 
@@ -128,9 +131,9 @@ Convierte cada página en fragmentos de búsqueda y calcula los vectores. Se eje
 
 | Constante | Valor | Descripción |
 |---|---|---|
-| `VERSION` | `"2026"` | Debe aparecer en el ZIP de WPILib. Si no aparece, termina con error. |
+| `VERSION` | `"2027"` | Alguna página de WPILib debe decir "2027 Overview" (en el menú). Si ninguna lo dice, termina con error. |
 | `MAX_PALABRAS` | `180` | Tamaño máximo de un fragmento, en palabras. |
-| `OMITIR` | regex | Omite páginas de error, índices, búsqueda y el "game-breakdown" de temporadas anteriores. |
+| `OMITIR` | regex | Omite páginas de error, índices, búsqueda, el "game-breakdown" de temporadas anteriores y las listas de piezas de WCP (`kit-contents`). |
 | `AMBIGUOS` | conjunto de `(url, ruta)` | Un caso concreto (motores NEO) cuyos datos no dicen de qué motor son. Se descarta. |
 | `TRADUCCIONES` | `https://codeload.github.com/wpilibsuite/wpilib-docs-translations/tar.gz/refs/heads/main` | Traducciones oficiales de WPILib (archivos `.po`). |
 
@@ -144,6 +147,7 @@ Convierte cada página en fragmentos de búsqueda y calcula los vectores. Se eje
 | `bloques(nodo, lenguaje="")` | nodo HTML | generador de `(tipo, contenido, lenguaje)` | Recorre una sección. Tipo `"codigo"` para `<pre>`; `"texto"` para párrafos, listas, tablas y términos. Las pestañas de Sphinx (`sphinx-tabs`, `sd-tab-set`) guardan el nombre de la pestaña como lenguaje. Las subsecciones se procesan aparte. |
 | `fragmentar_html(fuente, url, html)` | fuente; dirección; HTML | generador de fragmentos | Usa `articleBody`, `role=main` o `<article>`. Para cada `<section>`, la ruta es la cadena de títulos. La URL lleva el `#id` de la sección. |
 | `fragmentar_md(fuente, url, md)` | fuente; dirección; Markdown | generador de fragmentos | Lee los encabezados `#` a `#####` para la ruta. Pasa las tablas HTML a formato de barras. Los bloques de código van a `codigo`. |
+| `fragmentar_texto(fuente, url, (título, texto))` | texto plano | generador de fragmentos | Para PDF, HTML guardado y el glosario. Junta las líneas cortadas hasta un signo final y agrupa los párrafos. |
 | `fragmentar_java(...)` | código de LimelightHelpers | generador de fragmentos | Un fragmento por método público estático, con su Javadoc o su nombre separado en palabras. Omite las funciones internas. |
 | `agrupar(base, partes)` | dict base; partes `(tipo, contenido, lenguaje)` | generador de fragmentos | Junta texto hasta `MAX_PALABRAS`. Un párrafo más largo se corta por frases. Descarta secciones con menos de 10 palabras y sin código. |
 | `limpiar_md(linea)` | `str` | `str` | Quita imágenes, enlaces (deja el texto), etiquetas HTML y negritas. |
@@ -167,7 +171,7 @@ Cada fragmento es un dict con:
 ### Bloque principal
 
 1. `fuentes.descargar()` y `leer_traducciones()`.
-2. Para cada página de `fuentes.leer()`: descarta lo que `OMITIR` marque y verifica la versión 2026. Fragmenta según el formato. Añade `espanol` cuando corresponde.
+2. Para cada página de `fuentes.leer()`: descarta lo que `OMITIR` marque y verifica la versión 2027. Fragmenta según el formato. Añade `espanol` cuando corresponde.
 3. Quita duplicados por `(ruta, texto, codigo)`.
 4. Calcula el vector de `texto_indexable` (ruta y texto, sin código) para cada fragmento. Reutiliza los vectores de la última ejecución cuando el texto no cambió.
 5. Calcula los vectores de `frases_de_charla()` con prefijo `query`.
@@ -444,7 +448,7 @@ Imprime los fallos con las direcciones que encontró.
 | Conjunto | Primera | Tres primeras | Por área |
 |---|---|---|---|
 | Ajuste (30) | 26/30 | 29/30 | programación 14/14, electrónica 10/11, mecánica 5/5 |
-| Segundo grupo (16) | 13/16 | 16/16 | programación 6/6, electrónica 5/5, mecánica 5/5 |
+| Segundo grupo (16) | 11/16 | 16/16 | programación 6/6, electrónica 5/5, mecánica 5/5 |
 | Productos (16) | 11/16 | 15/16 | CTRE 8/9, PathPlanner 4/4, Limelight 3/3 |
 | Fuera de tema (10) | - | - | 10/10 reconocidas |
 | Charla (10) | - | - | 10/10 reconocidas |
@@ -465,8 +469,10 @@ Sin funciones. Lista `PREGUNTAS` con 12 preguntas. Para cada una, llama a `decid
 
 | Ruta | Lo escribe | Lo lee | Formato |
 |---|---|---|---|
-| `datos/frc/wpilib-2026.zip` | `fuentes.py` | `fuentes.leer` | ZIP con HTML de WPILib |
-| `datos/frc/REV Robotics/*.md` | `fuentes.py` | `fuentes.leer` | Markdown |
+| `datos/frc/wpilib-2027.zip`, `datos/frc/frcdocs-2027.zip` | `fuentes.py` | `fuentes.leer` | ZIP con HTML de WPILib |
+| `datos/frc/REV Robotics/*.md`, `datos/frc/West Coast Products/*.md` | `fuentes.bajar_gitbook` | `fuentes.leer` | Markdown |
+| `datos/frc/LearnFRC (CC BY-NC-SA)/glossary-data.ts` | `fuentes.bajar_learnfrc` | `fuentes.leer` | TypeScript |
+| `datos/frc/Documentos del equipo/` | el equipo, a mano | `fuentes.leer_documentos` | PDF, HTML, Markdown, texto |
 | `datos/frc/Game Manual 0/`, `datos/frc/PhotonVision/`, `datos/frc/CTR Electronics (CC BY-NC-ND)/` | `fuentes.py` | `fuentes.leer` | HTML |
 | `datos/frc/PathPlanner/` | `fuentes.bajar_pathplanner` | `fuentes.leer` | Markdown |
 | `datos/frc/Limelight/` | `fuentes.bajar_limelight` | `fuentes.leer` | Java |
@@ -639,8 +645,8 @@ La página guarda la clave en `sessionStorage` y el nombre del mentor en `localS
 
 ## Reglamento
 
-Si la pregunta cumple `REGLAMENTO` (peso o medidas máximas del robot, reglas del juego) y no hay una respuesta verificada, `responder` remite al manual oficial sin generar una explicación. Otras fuentes dan valores típicos que se podrían confundir con el límite. Cuando se añada el manual del juego hay que quitar esta regla.
+Si la pregunta cumple `REGLAMENTO` (peso o medidas máximas del robot, reglas del juego) y no hay una respuesta verificada, `responder` remite al manual oficial sin generar una explicación. Otras fuentes dan valores típicos que se podrían confundir con el límite. La regla se desactiva sola (`self.hay_manual`) cuando entre los documentos del equipo hay uno cuyo título incluye "manual".
 
 ## evaluar_codigo.py
 
-Comprueba, con 16 peticiones en Java, que `buscar_codigo` elige la página correcta: 15 de 16. La que falla (odometría) muestra un tutorial de chasis.
+Comprueba, con 16 peticiones en Java, que `buscar_codigo` elige la página correcta: 16 de 16 con la documentación de 2027.
